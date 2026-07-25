@@ -20,9 +20,10 @@ learned, answer the question, then share the result.
 ```bash
 qdo -f json catalog -c <connection>                                   # 1. discover candidate tables
 qdo -f json context -c <connection> -t <table>                         # 2. understand one table deeply
-qdo -f json metadata show -c <connection> -t <table>                   # 3. load existing shared knowledge...
-qdo metadata init -c <connection> -t <table>                           #    ...or capture it: scaffold the file
-qdo metadata suggest -c <connection> -t <table> --apply                #    then enrich from deterministic scans
+qdo -f json values -c <connection> -t <table> -C <column> --write-metadata  # 3. capture one verified enum-like fact
+qdo -f json metadata show -c <connection> -t <table>                   #    read full shared business knowledge when needed
+qdo metadata init -c <connection> -t <table>                           #    or scaffold broader metadata if none exists
+qdo metadata suggest -c <connection> -t <table> --apply                #    and enrich it from deterministic scans
 qdo -f json query -c <connection> --sql "select ..."                   # 4. answer a concrete question
 qdo -f json assert -c <connection> --sql "select ..." --expect ...     #    verify an invariant when useful
 qdo report table -c <connection> -t <table> -o report.html             # 5. hand off a shareable artifact (file output)
@@ -30,18 +31,21 @@ qdo bundle export -c <connection> -t <table> -o bundle.zip             #    ...o
 qdo bundle inspect bundle.zip                                          #    always inspect after export
 ```
 
-Treat `catalog -> context -> metadata -> query/assert -> report/bundle` as the default path.
+Treat `catalog -> context -> capture metadata -> query/assert -> report/bundle` as the default path.
 
 A bundle is a directory or ZIP archive containing metadata and optional column
 sets, never sessions or workflows. A `.zip` output suffix selects ZIP output.
+Always follow `qdo bundle export` with `qdo bundle inspect <path>` so the
+hand-off describes what the bundle contains. When a prior bundle exists,
+`qdo bundle diff <previous> <new>` can compare them.
 
 ## Agent rules
 
 - Do not start with `qdo --help` or `qdo overview` for normal exploration tasks.
+- Pass `-f json` on every call unless you specifically want rich terminal output.
 - Prefer `qdo context` over stitching together `inspect` + `preview` + `profile` for first-pass understanding.
 - Use `qdo query` only after `context` unless the user asks for a narrowly scoped SQL answer immediately.
 - Use drill-down commands only when the default workflow leaves a specific gap.
-- Prefer `-f json` when you need to inspect output programmatically.
 - When the connection is a DuckDB file, run `qdo` commands sequentially against that file. Do not overlap multiple `qdo` processes on the same `.duckdb` database unless you explicitly need concurrent writes and have planned for locking.
 
 **For a new database, start here:**
@@ -87,6 +91,9 @@ Use these only when the promoted workflow leaves a specific unanswered question:
 column's distinct values *and* writes them into the metadata YAML as
 `valid_values`. Next time `qdo context`/`qdo quality` runs, those values
 surface automatically and `quality` will flag any row that violates the enum.
+The write is intentionally limited to complete string sets with 1–19 distinct
+values; truncated, non-string, empty, or 20+-value results do not become
+inferred constraints.
 
 ## context — everything about a table in one call
 
@@ -154,14 +161,17 @@ export QDO_FORMAT=json   # prefer explicit -f json per call; this is a convenien
 
 Errors go to stderr as structured JSON when `-f json` is set:
 ```json
-{"error": true, "code": "TABLE_NOT_FOUND", "message": "...", "hint": "..."}
+{"error": true, "code": "TABLE_NOT_FOUND", "message": "...", "try_next": [{"cmd": "qdo catalog ...", "why": "..."}]}
 ```
+
+Documented or contract-tested error codes and `try_next` records receive
+compatibility treatment. Human-readable `message` wording does not.
 
 Most scan/query commands and many management/reference commands support `-f json`; artifact-oriented commands such as `report table` still keep their file-writing behavior.
 
 ## Metadata workflow
 
-Metadata files live at `.qdo/metadata/<connection>/<table>.yaml` and contain both machine-populated statistics and human-written business context. Rich metadata dramatically improves AI-generated SQL.
+Metadata files live at `.qdo/metadata/<connection>/<table>.yaml` and contain both machine-populated statistics and human-written business context. Their purpose is to give agents verified filter values, nullability, meaning, ownership, and caveats that schema or samples alone cannot provide; comparative impact remains an evaluation question.
 
 ### Create and enrich metadata
 

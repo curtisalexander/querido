@@ -33,35 +33,20 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, TypeGuard
+from typing import TYPE_CHECKING, Any
 
 from querido.core.metadata import _read_yaml, _write_yaml, read_table_doc, write_table_doc
+from querido.core.metadata_field import (
+    IMPORTABLE_COLUMN_FIELDS,
+    IMPORTABLE_TABLE_FIELDS,
+    MACHINE_COLUMN_FIELDS,
+    MACHINE_TABLE_FIELDS,
+    PII_REDACTED_COLUMN_FIELDS,
+    is_provenance,
+)
 
 if TYPE_CHECKING:
     from querido.connectors.base import Connector
-
-
-class Provenance(TypedDict):
-    """Provenance-wrapped metadata field — the shape written by ``metadata_write``.
-
-    Every auto-written metadata field carries the source command, a
-    0.0-1.0 confidence, a sortable ISO-8601 ``written_at`` timestamp, and an
-    author. The originating session name, when present, is recorded in the
-    optional ``session`` field (never overloaded into ``written_at``). The
-    inner ``value`` may be any of the scalar/list shapes metadata supports.
-
-    Backward compat: older YAML may store a session name in ``written_at``
-    instead of a timestamp. :func:`_written_at_of` treats any non-ISO
-    ``written_at`` as a session name with unknown time and falls back to the
-    file mtime for the merge tie-break.
-    """
-
-    value: Any
-    source: str
-    confidence: float
-    written_at: str
-    author: str
-    session: NotRequired[str]
 
 
 BUNDLE_FORMAT_VERSION = "1"
@@ -105,13 +90,6 @@ def _read_manifest(root: Path) -> dict:
     return manifest
 
 
-_IMPORTABLE_TABLE_FIELDS = {
-    "table_description",
-    "data_owner",
-    "update_frequency",
-    "notes",
-}
-_MACHINE_TABLE_FIELDS = {"row_count", "table_comment"}
 _NEVER_IMPORT_TABLE_FIELDS = {
     "table",
     "connection",
@@ -119,29 +97,6 @@ _NEVER_IMPORT_TABLE_FIELDS = {
     "schema_version",
     "columns",
 }
-
-_IMPORTABLE_COLUMN_FIELDS = {
-    "description",
-    "pii",
-    "valid_values",
-    "temporal",
-    "likely_sparse",
-}
-_MACHINE_COLUMN_FIELDS = {
-    "type",
-    "nullable",
-    "primary_key",
-    "distinct_count",
-    "null_count",
-    "null_pct",
-    "min_val",
-    "max_val",
-    "min_length",
-    "max_length",
-    "sample_values",
-}
-_REDACT_COLUMN_FIELDS = {"sample_values", "min_val", "max_val", "valid_values"}
-
 
 # ---------------------------------------------------------------------------
 # Schema fingerprint
@@ -180,15 +135,6 @@ def _fingerprint_for_table(connector: Connector, table: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _is_provenance(value: Any) -> TypeGuard[Provenance]:
-    return (
-        isinstance(value, dict)
-        and "value" in value
-        and "source" in value
-        and "confidence" in value
-    )
-
-
 def _confidence_of(value: Any) -> float:
     """Return the confidence attached to a field.
 
@@ -198,7 +144,7 @@ def _confidence_of(value: Any) -> float:
     """
     if value is None:
         return 0.0
-    if _is_provenance(value):
+    if is_provenance(value):
         try:
             return float(value.get("confidence", 0.0))
         except (TypeError, ValueError):
@@ -224,7 +170,7 @@ def _written_at_of(value: Any, fallback_mtime: float) -> str:
     a real timestamp would be meaningless.
     """
     fallback = datetime.fromtimestamp(fallback_mtime, UTC).isoformat(timespec="seconds")
-    if _is_provenance(value):
+    if is_provenance(value):
         wa = value.get("written_at")
         if isinstance(wa, str) and wa:
             try:
@@ -405,10 +351,10 @@ def _apply_redact(meta: dict) -> None:
     """In-place: drop PII-sensitive column fields where ``pii`` is true."""
     for col in meta.get("columns") or []:
         pii = col.get("pii")
-        is_pii = pii is True or (isinstance(pii, dict) and bool(pii.get("value")) is True)
+        is_pii = pii is True or (is_provenance(pii) and bool(pii.get("value")) is True)
         if not is_pii:
             continue
-        for field in _REDACT_COLUMN_FIELDS:
+        for field in PII_REDACTED_COLUMN_FIELDS:
             col.pop(field, None)
 
 
@@ -638,13 +584,13 @@ def _merge_table_metadata(
     if not local:
         # Starting fresh: drop machine fields from incoming (they describe the
         # source DB, not the target), but keep structure.
-        merged = {k: v for k, v in incoming.items() if k not in _MACHINE_TABLE_FIELDS}
+        merged = {k: v for k, v in incoming.items() if k not in MACHINE_TABLE_FIELDS}
 
     actions: list[dict] = []
 
     # Table-level authored fields
-    for field in sorted(_IMPORTABLE_TABLE_FIELDS | _extra_table_fields(incoming)):
-        if field in _NEVER_IMPORT_TABLE_FIELDS or field in _MACHINE_TABLE_FIELDS:
+    for field in sorted(IMPORTABLE_TABLE_FIELDS | _extra_table_fields(incoming)):
+        if field in _NEVER_IMPORT_TABLE_FIELDS or field in MACHINE_TABLE_FIELDS:
             continue
         inc = incoming.get(field)
         loc = local.get(field) if local else None
@@ -682,12 +628,12 @@ def _merge_table_metadata(
         if loc_col is None:
             # No local column with that name but fingerprint matched / unknown —
             # still safe to write authored fields, writing as a new entry.
-            new_col = {k: v for k, v in inc_col.items() if k not in _MACHINE_COLUMN_FIELDS}
+            new_col = {k: v for k, v in inc_col.items() if k not in MACHINE_COLUMN_FIELDS}
             merged_cols.append(new_col)
             merged_by_name[name] = new_col
             actions.extend(
                 {"column": name, "field": field, "action": "write", "reason": "new_column"}
-                for field in sorted(_IMPORTABLE_COLUMN_FIELDS & set(inc_col.keys()))
+                for field in sorted(IMPORTABLE_COLUMN_FIELDS & set(inc_col.keys()))
             )
             continue
 
@@ -695,8 +641,8 @@ def _merge_table_metadata(
         if target_col is None:
             continue
 
-        for field in sorted(_IMPORTABLE_COLUMN_FIELDS | _extra_column_fields(inc_col)):
-            if field in _MACHINE_COLUMN_FIELDS:
+        for field in sorted(IMPORTABLE_COLUMN_FIELDS | _extra_column_fields(inc_col)):
+            if field in MACHINE_COLUMN_FIELDS:
                 continue
             if field not in inc_col:
                 continue
@@ -728,9 +674,9 @@ def _extra_table_fields(incoming: dict) -> set[str]:
         k
         for k, v in incoming.items()
         if k not in _NEVER_IMPORT_TABLE_FIELDS
-        and k not in _MACHINE_TABLE_FIELDS
-        and k not in _IMPORTABLE_TABLE_FIELDS
-        and (_is_provenance(v) or isinstance(v, (str, bool, list)))
+        and k not in MACHINE_TABLE_FIELDS
+        and k not in IMPORTABLE_TABLE_FIELDS
+        and (is_provenance(v) or isinstance(v, (str, bool, list)))
     }
 
 
@@ -739,9 +685,9 @@ def _extra_column_fields(col: dict) -> set[str]:
         k
         for k, v in col.items()
         if k != "name"
-        and k not in _MACHINE_COLUMN_FIELDS
-        and k not in _IMPORTABLE_COLUMN_FIELDS
-        and (_is_provenance(v) or isinstance(v, (str, bool, list)))
+        and k not in MACHINE_COLUMN_FIELDS
+        and k not in IMPORTABLE_COLUMN_FIELDS
+        and (is_provenance(v) or isinstance(v, (str, bool, list)))
     }
 
 

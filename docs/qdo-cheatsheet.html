@@ -275,7 +275,7 @@
     </div>
     <div class="header-right">
       Supports <strong>SQLite</strong>, <strong>DuckDB</strong>, <strong>Snowflake</strong>, <strong>Parquet</strong><br>
-      <span class="prefix-badge">uv tool install querido</span>
+      <span class="prefix-badge">uv tool install '.[duckdb]'</span>
     </div>
   </div>
 
@@ -288,7 +288,7 @@
         <div class="step">
           <div class="step-num">1</div>
           <h3>Install</h3>
-          <p><span class="cmd">uv tool install querido</span></p>
+          <p><span class="cmd">uv tool install '.[duckdb]'</span> from checkout</p>
         </div>
         <div class="step">
           <div class="step-num">2</div>
@@ -298,7 +298,7 @@
         <div class="step">
           <div class="step-num">3</div>
           <h3>Explore</h3>
-          <p><span class="cmd">qdo inspect -t users -c mydb</span></p>
+          <p><span class="cmd">qdo catalog -c mydb</span><br><span class="cmd">qdo context -t users -c mydb</span></p>
         </div>
         <div class="step">
           <div class="step-num">4</div>
@@ -306,7 +306,7 @@
           <p><span class="cmd">querido[duckdb]</span> <span class="cmd">querido[snowflake]</span><br><span class="cmd">querido[tui]</span></p>
         </div>
       </div>
-      <div class="tip" style="margin-top:10px"><strong>Tutorials:</strong> <span class="cmd">qdo tutorial explore</span> &mdash; 10-lesson compounding-loop walkthrough &ensp;|&ensp; <span class="cmd">qdo tutorial agent</span> &mdash; 13-lesson metadata + AI-assisted SQL &ensp;|&ensp; Add <span class="cmd">--list</span> to see lessons, <span class="cmd">--lesson N</span> to jump in. Requires <span class="cmd">querido[duckdb]</span>.</div>
+      <div class="tip" style="margin-top:10px"><strong>Release status:</strong> 0.2.0 is prepared but not yet published to PyPI; install from a checkout for now. &ensp;<strong>Tutorials:</strong> <span class="cmd">qdo tutorial explore</span> &mdash; 10-lesson compounding-loop walkthrough &ensp;|&ensp; <span class="cmd">qdo tutorial agent</span> &mdash; 13-lesson metadata + AI-assisted SQL &ensp;|&ensp; Add <span class="cmd">--list</span> to see lessons, <span class="cmd">--lesson N</span> to jump in. Requires <span class="cmd">querido[duckdb]</span>.</div>
     </section>
 
     <!-- ── Global Flags ── -->
@@ -435,7 +435,8 @@
       <h2>Common Workflows</h2>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 8px 16px;">
         <div class="scenario">
-          <div class="scenario-title">Quick data check</div>
+          <div class="scenario-title">Drill down after context leaves a gap</div>
+          <div class="row"><span class="k">qdo context -t users -c mydb</span><span class="d">Start with combined context</span></div>
           <div class="row"><span class="k">qdo inspect -t users -c mydb</span><span class="d">See columns &amp; types</span></div>
           <div class="row"><span class="k">qdo preview -t users -c mydb</span><span class="d">Eyeball sample rows</span></div>
           <div class="row"><span class="k">qdo profile -t users -c mydb</span><span class="d">Stats + null counts</span></div>
@@ -498,8 +499,10 @@
     <!-- ── Metadata Workflow ── -->
     <section class="section theme-rose">
       <h2>Metadata Workflow</h2>
+      <div class="row"><span class="k">qdo values -c CONN -t TABLE -C COL --write-metadata</span><span class="d">Capture a small string enum</span></div>
       <div class="row"><span class="k">qdo metadata init -c CONN -t TABLE</span><span class="d">Generate YAML template</span></div>
       <div class="row"><span class="k">qdo metadata show -c CONN -t TABLE</span><span class="d">Read stored metadata</span></div>
+      <div class="row"><span class="k">qdo metadata suggest -c CONN -t TABLE --apply</span><span class="d">Apply deterministic additions</span></div>
       <div class="row"><span class="k">qdo metadata list -c CONN</span><span class="d">List files + completeness</span></div>
       <div class="row"><span class="k">qdo metadata edit -c CONN -t TABLE</span><span class="d">Open in $EDITOR</span></div>
       <div class="row"><span class="k">qdo metadata refresh -c CONN -t TABLE</span><span class="d">Update stats, keep descriptions</span></div>
@@ -513,23 +516,27 @@
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 8px 16px;">
         <div>
           <div class="sub-heading">1. Enable JSON mode</div>
-          <div class="row"><span class="k">export QDO_FORMAT=json</span><span class="d">All commands return JSON</span></div>
+          <div class="row"><span class="k">export QDO_FORMAT=json</span><span class="d">Supported scans/queries return envelopes</span></div>
           <div class="sub-heading" style="margin-top:8px">2. Get full context</div>
           <div class="row"><span class="k">qdo catalog -c mydb</span><span class="d">Full schema</span></div>
+          <div class="row"><span class="k">qdo context -c mydb -t T</span><span class="d">Schema + stats + stored knowledge</span></div>
+          <div class="sub-heading" style="margin-top:8px">3. Capture one verified fact</div>
+          <div class="row"><span class="k">qdo values -c mydb -t T -C status --write-metadata</span><span class="d">Persist a small string enum</span></div>
           <div class="row"><span class="k">qdo metadata show -c mydb -t T</span><span class="d">Business context</span></div>
-          <div class="sub-heading" style="margin-top:8px">3. Query &amp; validate</div>
+          <div class="sub-heading" style="margin-top:8px">4. Query &amp; validate</div>
           <div class="row"><span class="k">qdo query -c mydb --sql "..."</span><span class="d">Run queries</span></div>
           <div class="row"><span class="k">qdo query -c mydb --from scratch:last</span><span class="d">Reuse recorded SQL</span></div>
           <div class="row"><span class="k">qdo assert -c mydb --sql "..." --expect N</span><span class="d">Verify results</span></div>
         </div>
         <div>
           <div class="sub-heading">Recommended agent workflow</div>
-          <div class="row"><span class="k">1.</span><span class="d"><span class="cmd">qdo catalog</span> &rarr; understand schema</span></div>
-          <div class="row"><span class="k">2.</span><span class="d"><span class="cmd">qdo metadata show</span> &rarr; business context</span></div>
-          <div class="row"><span class="k">3.</span><span class="d"><span class="cmd">qdo values</span> &rarr; valid filter values</span></div>
-          <div class="row"><span class="k">4.</span><span class="d"><span class="cmd">qdo joins</span> &rarr; discover relationships</span></div>
+          <div class="row"><span class="k">1.</span><span class="d"><span class="cmd">qdo catalog</span> &rarr; discover candidate tables</span></div>
+          <div class="row"><span class="k">2.</span><span class="d"><span class="cmd">qdo context</span> &rarr; understand one table</span></div>
+          <div class="row"><span class="k">3.</span><span class="d"><span class="cmd">qdo values --write-metadata</span> &rarr; capture a verified enum</span></div>
+          <div class="row"><span class="k">4.</span><span class="d"><span class="cmd">qdo metadata show</span> &rarr; read full business context if needed</span></div>
           <div class="row"><span class="k">5.</span><span class="d"><span class="cmd">qdo query</span> &rarr; answer the question</span></div>
           <div class="row"><span class="k">6.</span><span class="d"><span class="cmd">qdo assert</span> &rarr; validate assumptions</span></div>
+          <div class="row"><span class="k">7.</span><span class="d"><span class="cmd">qdo report table</span> / <span class="cmd">bundle export</span> &rarr; hand off</span></div>
           <div class="tip"><strong>Priority:</strong> explicit <span class="cmd">--format</span> &gt; <span class="cmd">QDO_FORMAT</span> env &gt; rich. Errors return structured JSON when format is json.</div>
           <div class="tip" style="margin-top:6px"><strong>Integration files:</strong> <span class="cmd">integrations/skills/SKILL.md</span> (provider-neutral) &ensp;|&ensp; <span class="cmd">integrations/continue/qdo.md</span> (optional adapter) &mdash; add the appropriate file to your agent for full qdo knowledge.</div>
         </div>
@@ -539,14 +546,14 @@
     <!-- ── Snowflake-Specific ── -->
     <section class="section theme-sky">
       <h2>Snowflake-Specific</h2>
-      <div class="row"><span class="k">qdo snowflake semantic -t TABLE -c CONN</span><span class="d">YAML semantic model</span></div>
+      <div class="row"><span class="k">qdo snowflake semantic -t TABLE -c CONN</span><span class="d">CREATE SEMANTIC VIEW DDL</span></div>
       <div class="row"><span class="k">qdo snowflake lineage --object FQN -c CONN</span><span class="d">GET_LINEAGE query</span></div>
       <div class="row"><span class="k">--direction upstream</span><span class="d">Trace upstream lineage</span></div>
       <div class="row"><span class="k">--direction downstream</span><span class="d">Trace downstream lineage</span></div>
       <div class="row"><span class="k">--domain table</span><span class="d">Table-level lineage</span></div>
       <div class="row"><span class="k">--domain column</span><span class="d">Column-level lineage</span></div>
       <div class="row"><span class="k">--depth 5</span><span class="d">Traversal depth (default 5)</span></div>
-      <div class="tip"><strong>Semantic:</strong> Auto-classifies columns into dimensions, time_dimensions, and measures for Cortex Analyst. <strong>Lineage:</strong> Requires Snowflake Enterprise Edition.</div>
+      <div class="tip"><strong>Semantic:</strong> Generates native semantic-view DDL from live Snowflake schema, comments, and sampled values for review before execution. <strong>Lineage:</strong> Requires Snowflake Enterprise Edition.</div>
     </section>
 
   </div>

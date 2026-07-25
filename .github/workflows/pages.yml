@@ -20,50 +20,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build index.md from README
-        run: |
-          {
-            echo '---'
-            echo 'layout: default'
-            echo 'title: Home'
-            echo '---'
-            echo ''
-            echo '## Documentation'
-            echo ''
-            echo '- [CLI Reference](cli-reference.html) — full command listing with flags and examples'
-            echo '- [Cheatsheet](qdo-cheatsheet.html) — visual quick-reference card'
-            echo '- [GitHub Repository](https://github.com/curtisalexander/querido)'
-            echo ''
-            python - <<'PY'
-          from pathlib import Path
-
-          text = Path("README.md").read_text()
-          replacements = {
-              "./LICENSE": "https://github.com/curtisalexander/querido/blob/main/LICENSE",
-              "./DIFFERENTIATION.md": "https://github.com/curtisalexander/querido/blob/main/DIFFERENTIATION.md",
-              "./RELEASING.md": "https://github.com/curtisalexander/querido/blob/main/RELEASING.md",
-              "./docs/cli-reference.md": "./cli-reference.html",
-              "./docs/examples/README.md": "https://github.com/curtisalexander/querido/tree/main/docs/examples",
-              "./integrations/skills/SKILL.md": "./agent-claude.html",
-              "./integrations/continue/qdo.md": "./agent-continue.html",
-              "./integrations/skills/WORKFLOW_AUTHORING.md": "./workflow-authoring.html",
-              "./ARCHITECTURE.md": "https://github.com/curtisalexander/querido/blob/main/ARCHITECTURE.md",
-              "./AGENTS.md": "https://github.com/curtisalexander/querido/blob/main/AGENTS.md",
-              "./PLAN.md": "https://github.com/curtisalexander/querido/blob/main/PLAN.md",
-          }
-          for source, target in replacements.items():
-              text = text.replace(source, target)
-          remaining = [
-              link
-              for link in __import__("re").findall(r"\]\((\./[^)]+)\)", text)
-              if not link.split("#", 1)[0].endswith(".html")
-          ]
-          if remaining:
-              raise SystemExit(f"unmapped README links for Pages: {remaining}")
-          print(text, end="")
-          PY
-          } > docs/index.md
-
       - name: Build agent integration docs
         run: |
           {

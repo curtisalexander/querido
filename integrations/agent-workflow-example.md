@@ -2,8 +2,13 @@
 
 This document shows a concrete example of how a coding agent uses `qdo` to
 explore a database, understand its schema, enrich it with business context,
-and write correct SQL -- step by step. Each step shows the command, a trimmed
-sample of the JSON output, and the agent's reasoning.
+and write evidence-based SQL -- step by step. Each step shows the command, a
+trimmed sample of the JSON output, and the agent's reasoning. The first result
+shows every top-level `{command, data, next_steps, meta}` field, while trimming
+nested catalog details. To keep the later examples readable, their JSON blocks
+show only the corresponding `envelope.data` value; production agents should
+still parse the full envelope and use its deterministic `next_steps` and
+provenance-bearing `meta` fields.
 
 The example uses a DuckDB database with e-commerce data. The user has asked:
 
@@ -30,13 +35,35 @@ qdo catalog -c ./ecommerce.duckdb
 
 ```json
 {
-  "table_count": 4,
-  "tables": [
-    {"name": "orders", "type": "table", "row_count": 125000, "columns": [...]},
-    {"name": "order_items", "type": "table", "row_count": 340000, "columns": [...]},
-    {"name": "products", "type": "table", "row_count": 500, "columns": [...]},
-    {"name": "customers", "type": "table", "row_count": 20000, "columns": [...]}
-  ]
+  "command": "catalog",
+  "data": {
+    "table_count": 4,
+    "tables": [
+      {"name": "orders", "type": "table", "row_count": 125000, "columns": []},
+      {"name": "order_items", "type": "table", "row_count": 340000, "columns": []},
+      {"name": "products", "type": "table", "row_count": 500, "columns": []},
+      {"name": "customers", "type": "table", "row_count": 20000, "columns": []}
+    ]
+  },
+  "next_steps": [
+    {
+      "cmd": "qdo context -c ./ecommerce.duckdb -t order_items",
+      "why": "Deep-dive on 'order_items' (largest table by row count)."
+    },
+    {
+      "cmd": "qdo joins -c ./ecommerce.duckdb -t order_items",
+      "why": "Discover likely join keys from a representative table."
+    },
+    {
+      "cmd": "qdo catalog -c ./ecommerce.duckdb --enrich",
+      "why": "Merge stored metadata (descriptions, owners) into the catalog."
+    }
+  ],
+  "meta": {
+    "connection": "./ecommerce.duckdb",
+    "generated_at": "2026-07-25T12:00:00+00:00",
+    "qdo_version": "0.2.0"
+  }
 }
 ```
 
@@ -107,10 +134,65 @@ mean? Are there values I should treat specially? Let me check for metadata.
 
 ---
 
-## Step 3: Check for enriched metadata
+## Step 3: Capture one verified fact
 
-If a human analyst has already run `qdo metadata init` and filled in business
-descriptions, the agent gets dramatically better context for free.
+The four sampled statuses are not evidence that only four statuses exist. The
+agent enumerates the complete column and lets qdo persist the deterministic
+result:
+
+```bash
+qdo values -c ./ecommerce.duckdb -t orders -C status --write-metadata
+```
+
+```json
+{
+  "table": "orders",
+  "column": "status",
+  "distinct_count": 5,
+  "total_rows": 125000,
+  "null_count": 0,
+  "truncated": false,
+  "values": [
+    {"value": "cancelled", "count": 3420},
+    {"value": "completed", "count": 97533},
+    {"value": "pending", "count": 5800},
+    {"value": "shipped", "count": 18200},
+    {"value": "test", "count": 47}
+  ],
+  "stored_metadata": null,
+  "metadata_write": {
+    "written": [
+      {
+        "column": "status",
+        "field": "valid_values",
+        "value": ["cancelled", "completed", "pending", "shipped", "test"],
+        "confidence": 0.8
+      }
+    ],
+    "skipped": [],
+    "path": ".qdo/metadata/ecommerce/orders.yaml",
+    "applied": true
+  }
+}
+```
+
+The exact counts are illustrative, but the important behavior is mechanical:
+the complete five-value string set is written with provenance and becomes
+available to later `context` and `quality` calls.
+
+---
+
+## Step 4: Add and check business context
+
+The initial write created the YAML scaffold and captured `valid_values`. A
+human analyst reviews that file and adds descriptions and caveats that scans
+cannot derive:
+
+```bash
+qdo metadata edit -c ./ecommerce.duckdb -t orders
+```
+
+The resulting metadata combines human-authored context with the captured fact:
 
 ```bash
 qdo metadata show -c ./ecommerce.duckdb -t orders
@@ -171,7 +253,7 @@ qdo metadata show -c ./ecommerce.duckdb -t order_items
 **Agent reasoning:** The metadata revealed critical information that schema
 alone could not:
 
-- There's a `status = 'test'` value that `sample_values` missed (only 5 shown).
+- There's a `status = 'test'` value that `sample_values` missed (only 4 shown).
   The `valid_values` list is authoritative -- I need to exclude `'test'` rows too.
 - `unit_price` is the price *at time of purchase*, confirming it's correct for
   revenue (not a current catalog price that would overcount).
@@ -194,9 +276,10 @@ Every subsequent agent session benefits from that accumulated context.
 
 ---
 
-## Step 4: Write the query
+## Step 5: Write the query
 
-Armed with schema stats *and* business context, the agent writes correct SQL:
+Armed with verified schema, complete status values, and business context, the
+agent writes SQL consistent with those recorded facts:
 
 ```bash
 qdo query -c ./ecommerce.duckdb --sql "
@@ -226,12 +309,14 @@ qdo query -c ./ecommerce.duckdb --sql "
 }
 ```
 
-Note: without metadata, the agent would have written `status != 'cancelled'`
-and silently included test orders in the revenue figures.
+The stored facts make the treatment of both `cancelled` and `test` explicit and
+reviewable. This example demonstrates the mechanism; the planned benchmark in
+`PLAN.md` will test comparative agent outcomes against bare CLI and prose-note
+workflows.
 
 ---
 
-## Step 5: Validate assumptions with assertions
+## Step 6: Validate assumptions with assertions
 
 ```bash
 qdo assert -c ./ecommerce.duckdb \
@@ -268,23 +353,36 @@ qdo assert -c ./ecommerce.duckdb \
 ```
 
 **Agent reasoning:** Both cancelled and test orders exist in 2024. The
-metadata's `valid_values` list caught the test rows that `sample_values`
-missed -- without it, 47 test orders would have inflated the revenue report.
+assertions confirm that excluding each status materially changes the rows
+eligible for the report.
 
 ---
 
-## The Metadata Payoff
+## Step 7: Hand off the accumulated context
 
-The workflow above shows metadata at its most valuable: a one-time human
-investment (filling in descriptions, valid values, PII flags) that pays off
-across every future agent session.
+```bash
+qdo report table -c ./ecommerce.duckdb -t orders -o orders-report.html
+qdo bundle export -c ./ecommerce.duckdb -t orders -o orders-knowledge.zip
+qdo bundle inspect orders-knowledge.zip
+```
 
-| Without metadata | With metadata |
-|-----------------|---------------|
-| Agent sees 4 sample values for `status` | Agent sees all 5 valid values including `test` |
-| Agent guesses `unit_price` is current price | Agent knows it's price at time of purchase |
-| Agent doesn't know about guest checkout nulls | Agent sees `customer_id` is nullable and why |
-| Agent has no warning about backdated rows | Agent reads `notes` and can flag edge cases |
+The report gives a person a single-file table summary. The bundle carries the
+metadata to another project; inspecting it confirms what will be handed off.
+
+---
+
+## What Metadata Adds
+
+The workflow above separates facts available from a schema/sample from facts
+available in the project metadata. This is a description of the recorded
+inputs, not a claim about unmeasured comparative agent performance.
+
+| Schema or sample provides | Stored metadata adds |
+|---------------------------|----------------------|
+| 4 sampled values for `status` | Complete 5-value set including `test` |
+| Numeric type for `unit_price` | Purchase-time price definition |
+| Nullable `customer_id` | Guest-checkout explanation |
+| No operational caveat | Note about backdated rows |
 
 ### Building metadata incrementally
 
@@ -360,18 +458,21 @@ qdo profile -c ./ecommerce.duckdb -t event_log --column-set analysis --top 10
 1. **Start with `catalog`** to see all tables and their sizes.
 2. **Use `context`** to get schema, stats, and sample values in one call.
    If metadata exists, it's merged in automatically.
-3. **Check `metadata show`** for business context that goes beyond schema:
+3. **Capture verified enum-like values** with `values --write-metadata` when
+   the column is a small string set. Future `context` and `quality` calls then
+   consume that fact automatically.
+4. **Check `metadata show`** for business context that goes beyond schema:
    table-level notes, data owner, update frequency, and the full
    `valid_values` list (which may include values too rare for `sample_values`).
-4. **Read `sample_values`** to get exact enum strings for WHERE clauses --
+5. **Read `sample_values`** to get exact enum strings for WHERE clauses --
    don't guess. But prefer `valid_values` from metadata when available.
-5. **Read `null_pct`** to decide if you need NULL handling (LEFT JOIN guards,
+6. **Read `null_pct`** to decide if you need NULL handling (LEFT JOIN guards,
    COALESCE, IS NOT NULL filters).
-6. **Read `min`/`max`** on date columns to confirm the data range covers
+7. **Read `min`/`max`** on date columns to confirm the data range covers
    your filter.
-7. **Use `assert`** to validate assumptions about the data before delivering
+8. **Use `assert`** to validate assumptions about the data before delivering
    the final query.
-8. **Bootstrap metadata with `metadata init`** if none exists yet -- even
+9. **Bootstrap metadata with `metadata init`** if none exists yet -- even
    without human descriptions, the machine-populated fields help future
    sessions.
 
@@ -387,6 +488,7 @@ qdo profile -c ./ecommerce.duckdb -t event_log --column-set analysis --top 10
 | Bootstrap metadata | `qdo metadata init -c <conn> -t <table>` |
 | See sample rows | `qdo preview -c <conn> -t <table> -r 10` |
 | Check a column's values | `qdo values -c <conn> -t <table> -C <col>` |
+| Capture a small string enum | `qdo values -c <conn> -t <table> -C <col> --write-metadata` |
 | Run a query | `qdo query -c <conn> --sql "..."` |
 | Validate a result | `qdo assert -c <conn> --sql "..." --expect N` |
 | Check data quality | `qdo quality -c <conn> -t <table>` |

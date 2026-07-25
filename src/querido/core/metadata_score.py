@@ -16,6 +16,7 @@ from querido.core.metadata import (
     metadata_path,
     read_table_doc,
 )
+from querido.core.metadata_field import DERIVED_COLUMN_FIELDS
 from querido.core.metadata_write import (
     FieldUpdate,
     _is_human_field,
@@ -176,7 +177,7 @@ def _existing_column_fields(meta: dict) -> dict[str, set[str]]:
         if not isinstance(name, str):
             continue
         fields: set[str] = set()
-        for key in ("temporal", "likely_sparse", "valid_values"):
+        for key in DERIVED_COLUMN_FIELDS:
             if key in col and col[key] not in (None, ""):
                 fields.add(key)
         out[name] = fields

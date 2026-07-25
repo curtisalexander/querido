@@ -91,8 +91,7 @@ and the reason everything here says *deterministic*:
   names at the query boundary and fails with fuzzy did-you-mean suggestions.
 - **Notes are prose; metadata is typed.** Free-form notes can't be machine-checked.
   `valid_values` in YAML is mechanically enforced by `quality`, merged into `context`,
-  and exported by `snowflake semantic` — one captured fact, three deterministic
-  consumers.
+  and carried into a bundle — one captured fact, three deterministic consumers.
 - **Notes go stale silently; metadata has provenance.** Every qdo write is
   provenance-tracked and reversible (`metadata undo`); `metadata refresh` re-profiles
   while preserving human-authored fields. Nothing curates a CLAUDE.md.
@@ -121,10 +120,10 @@ null hypothesis.
    cross.
 
 3. **Snowflake depth.** `qdo snowflake semantic` emits `create semantic view`
-   DDL from stored metadata. `qdo snowflake lineage` surfaces upstream /
-   downstream objects via `GET_LINEAGE`. `sql task` and `sql procedure`
-   templates are dialect-aware. No other tool in the space goes this deep into
-   Snowflake specifically.
+   DDL from live Snowflake schema, comments, and sampled values. `qdo snowflake
+   lineage` surfaces upstream / downstream objects via `GET_LINEAGE`. `sql task`
+   and `sql procedure` templates are dialect-aware. No other tool in the space
+   goes this deep into Snowflake specifically.
    **Note (2026-07-06):** the command originally emitted stage-based Cortex
    Analyst YAML; it was converted to semantic-view DDL when Snowflake started
    calling the YAML path the "legacy stage API" and recommending native

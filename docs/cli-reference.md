@@ -17,6 +17,11 @@ then, use the source-checkout command below.
 # core (SQLite)
 uv tool install .
 
+# optional extras from the same checkout
+uv tool install '.[duckdb]'          # DuckDB + Parquet
+uv tool install '.[snowflake]'       # Snowflake
+uv tool install '.[tui]'             # interactive TUI
+
 # after the PyPI release
 uv tool install querido                  # SQLite
 uv tool install 'querido[duckdb]'        # DuckDB + Parquet
@@ -44,9 +49,13 @@ Connections are stored in `~/.config/qdo/connections.toml` (Linux), `~/Library/A
 
 qdo is optimized around this path:
 
-`catalog -> context -> metadata -> query/assert -> report/bundle`
+`catalog -> context -> capture metadata -> query/assert -> report/bundle`
 
-Use drill-down commands like `inspect`, `preview`, `profile`, `values`, `dist`, `joins`, and `diff` when that default path leaves a specific gap.
+The smallest useful capture step is
+`qdo values -c CONN -t TABLE -C COLUMN --write-metadata` for a complete small
+string enum. Use broader metadata commands—or drill-down commands like
+`inspect`, `preview`, `profile`, `dist`, `joins`, and `diff`—when that default
+path leaves a specific gap.
 
 ## Commands
 
@@ -56,6 +65,7 @@ Use drill-down commands like `inspect`, `preview`, `profile`, `values`, `dist`, 
 |---------|---------|
 | `qdo catalog -c CONN [--pattern P] [--tables-only] [--live] [--enrich] [--schema S]` | Discover tables, columns, and row counts |
 | `qdo context -c CONN -t TABLE` | Schema + stats + sample values in one call |
+| `qdo values -c CONN -t TABLE -C COL --write-metadata` | Capture a complete 1–19 value string enum for future context and quality checks |
 | `qdo metadata init -c CONN -t TABLE` | Create metadata YAML for shared table knowledge |
 | `qdo metadata show -c CONN -t TABLE` | Read stored metadata back into the workflow |
 | `qdo query -c CONN --sql "SQL" [--limit N]` | Execute ad-hoc SQL query |

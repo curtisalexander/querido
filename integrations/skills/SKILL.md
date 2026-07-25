@@ -1,7 +1,7 @@
 ---
 name: querido
 description: Use querido (qdo) to explore database schemas, profile data, enrich tables with metadata, and generate SQL. Use when working with SQLite, DuckDB, Snowflake, or Parquet files, when asked to write SQL against a local or named database, when asked to profile or summarize a table, or when the user mentions qdo.
-compatibility: Requires qdo CLI (`uv tool install querido` or `pip install querido` — the package is querido, the command is qdo). DuckDB support requires the querido[duckdb] extra. Snowflake support requires the querido[snowflake] extra.
+compatibility: Requires the qdo 0.2.0+ CLI (the package is querido; the command is qdo). DuckDB support requires the querido[duckdb] extra. Snowflake support requires the querido[snowflake] extra.
 ---
 
 # Using querido (qdo)
@@ -21,9 +21,10 @@ learned, answer the question, then share the result.
 ```bash
 qdo -f json catalog -c <connection>                                  # 1. discover candidate tables
 qdo -f json context -c <connection> -t <table>                        # 2. understand one table deeply
-qdo -f json metadata show -c <connection> -t <table>                  # 3. load existing shared knowledge...
-qdo metadata init -c <connection> -t <table>                          #    ...or capture it: scaffold the file
-qdo metadata suggest -c <connection> -t <table> --apply               #    then enrich from deterministic scans
+qdo -f json values -c <connection> -t <table> -C <column> --write-metadata  # 3. capture one verified enum-like fact
+qdo -f json metadata show -c <connection> -t <table>                  #    read full shared business knowledge when needed
+qdo metadata init -c <connection> -t <table>                          #    or scaffold broader metadata if none exists
+qdo metadata suggest -c <connection> -t <table> --apply               #    and enrich it from deterministic scans
 qdo -f json query -c <connection> --sql "select ..."                  # 4. answer a concrete question
 qdo -f json assert -c <connection> --sql "select ..." --expect ...    #    verify an invariant when useful
 qdo report table -c <connection> -t <table> -o report.html            # 5. hand off a shareable artifact (file output)
@@ -31,9 +32,9 @@ qdo bundle export -c <connection> -t <table> -o bundle.zip            #    ...or
 qdo bundle inspect bundle.zip                                         #    always inspect after export
 ```
 
-Treat `catalog -> context -> metadata -> query/assert -> report/bundle` as the default path.
+Treat `catalog -> context -> capture metadata -> query/assert -> report/bundle` as the default path.
 
-**Bundle hand-off invariant:** A bundle is a directory or ZIP archive containing metadata and optional column sets, never sessions or workflows; a `.zip` output suffix selects ZIP output. `qdo bundle export` is never the last step. Follow it with `qdo bundle inspect <path>` (or `qdo bundle diff`) so you can *tell the user what the bundle contains* — table count, metadata files, column sets, and schema fingerprint. A bundle the receiver can't describe isn't a hand-off, just a file.
+**Bundle hand-off invariant:** A bundle is a directory or ZIP archive containing metadata and optional column sets, never sessions or workflows; a `.zip` output suffix selects ZIP output. `qdo bundle export` is never the last step. Follow it with `qdo bundle inspect <path>` so you can *tell the user what the bundle contains* — table count, metadata files, column sets, and schema fingerprint. When a prior bundle exists, `qdo bundle diff <previous> <new>` can compare them. A bundle the receiver can't describe isn't a hand-off, just a file.
 
 ## Agent rules
 
@@ -96,7 +97,9 @@ column's distinct values *and* writes them into the metadata YAML as
 `valid_values`. Next time `qdo context`/`qdo quality` runs, those values
 surface automatically and `quality` will flag any row that violates the enum.
 This is the single highest-leverage move for sharpening an agent's
-understanding of a table.
+understanding of a table. The write is intentionally limited to complete
+string sets with 1–19 distinct values; truncated, non-string, empty, or
+20+-value results do not become inferred constraints.
 
 ## context — everything about a table in one call
 
@@ -223,14 +226,17 @@ automatically. Either works; prefer the canonical form for readability.
 
 Errors go to stderr as structured JSON when `-f json` is set:
 ```json
-{"error": true, "code": "TABLE_NOT_FOUND", "message": "...", "hint": "..."}
+{"error": true, "code": "TABLE_NOT_FOUND", "message": "...", "try_next": [{"cmd": "qdo catalog ...", "why": "..."}]}
 ```
+
+Documented or contract-tested error codes and `try_next` records receive
+compatibility treatment. Human-readable `message` wording does not.
 
 > **Env-var shortcut.** `export QDO_FORMAT=json` defaults every command to JSON so you can drop the flag. Supported, but explicit `-f json` per invocation is the canonical pattern in this doc — it keeps each example self-contained and copyable.
 
 ## Metadata workflow
 
-Metadata files live at `.qdo/metadata/<connection>/<table>.yaml` and contain both machine-populated statistics and human-written business context. Rich metadata dramatically improves AI-generated SQL.
+Metadata files live at `.qdo/metadata/<connection>/<table>.yaml` and contain both machine-populated statistics and human-written business context. Their purpose is to give agents verified filter values, nullability, meaning, ownership, and caveats that schema or samples alone cannot provide; comparative impact remains an evaluation question.
 
 ### Create and enrich metadata
 
@@ -361,8 +367,9 @@ Not in the common workflow, but worth knowing about:
   a view. Works on DuckDB, SQLite (via `sqlite_master`), and Snowflake
   (`information_schema.views`).
 - **`qdo snowflake semantic -c <conn> …`** — emit `create semantic view` DDL
-  from stored metadata (review, then run it in Snowflake). Snowflake-only.
-- **`qdo snowflake lineage -c <conn> -t <table>`** — upstream/downstream
+  from live Snowflake schema, comments, and sampled values (review, then run it
+  in Snowflake). Snowflake-only.
+- **`qdo snowflake lineage -c <conn> --object <FQN>`** — upstream/downstream
   trace via Snowflake `GET_LINEAGE`. Snowflake-only.
 
 ## Gotchas

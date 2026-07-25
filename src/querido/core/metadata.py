@@ -14,35 +14,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from querido.core.metadata_field import unwrap_field
+from querido.core.metadata_field import (
+    MACHINE_TABLE_FIELDS,
+    REFRESH_PRESERVED_COLUMN_FIELDS,
+    REFRESH_PRESERVED_TABLE_FIELDS,
+    SURFACEABLE_COLUMN_FIELDS,
+    unwrap_field,
+)
 
 if TYPE_CHECKING:
     from querido.connectors.base import Connector
 
-# Fields that are auto-populated from the database and safe to overwrite
-_MACHINE_TABLE_FIELDS = {"row_count", "table_comment"}
-_MACHINE_COLUMN_FIELDS = {
-    "type",
-    "nullable",
-    "primary_key",
-    "distinct_count",
-    "null_count",
-    "null_pct",
-    "min_val",
-    "max_val",
-    "min_length",
-    "max_length",
-    "sample_values",
-}
-
-# Fields that humans fill in — never overwritten by refresh
-_HUMAN_COLUMN_FIELDS = {"description", "pii", "valid_values"}
-_HUMAN_TABLE_FIELDS = {
-    "table_description",
-    "data_owner",
-    "update_frequency",
-    "notes",
-}
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)?")
 
 
@@ -232,23 +214,11 @@ def show_metadata(connection: str, table: str) -> dict | None:
     return read_table_doc(path)
 
 
-# Fields surfaced to scanning commands (profile / quality / values / context)
-# as part of the write→read compounding loop. Keep in sync with the fields
-# written by metadata_write.py + the human-authored fields above.
-_SURFACEABLE_COLUMN_FIELDS = (
-    "description",
-    "valid_values",
-    "pii",
-    "temporal",
-    "likely_sparse",
-)
-
-
 def load_column_metadata(connection: str, table: str) -> dict[str, dict]:
     """Return stored per-column metadata for *table* as a name → fields map.
 
     Reads the table's YAML (if any) and returns ``{column_name: {field: value}}``
-    for fields in :data:`_SURFACEABLE_COLUMN_FIELDS` that are present and
+    for fields in :data:`SURFACEABLE_COLUMN_FIELDS` that are present and
     non-placeholder.  Provenance-wrapped values are unwrapped to plain form.
 
     This is the reader half of the compounding loop: ``profile``, ``quality``,
@@ -268,7 +238,7 @@ def load_column_metadata(connection: str, table: str) -> dict[str, dict]:
         if not isinstance(name, str):
             continue
         entry: dict = {}
-        for field in _SURFACEABLE_COLUMN_FIELDS:
+        for field in SURFACEABLE_COLUMN_FIELDS:
             if field not in col:
                 continue
             unwrapped = unwrap_field(col.get(field))
@@ -690,18 +660,18 @@ def _template_to_metadata(template: dict, connection: str) -> dict:
 
 
 def _merge_metadata(existing: dict, fresh: dict) -> dict:
-    """Merge fresh machine data into existing metadata, preserving human fields."""
+    """Merge fresh machine data while preserving the refresh-policy fields."""
     merged = dict(existing)
 
     # Update machine table fields
-    for key in _MACHINE_TABLE_FIELDS:
+    for key in MACHINE_TABLE_FIELDS:
         if key in fresh:
             merged[key] = fresh.get(key)
 
-    # Preserve human table fields — refresh re-profiles machine fields and
-    # keeps any human-authored values untouched, including placeholders.
+    # Preserve table policy fields — refresh re-profiles machine fields and
+    # keeps existing authored values untouched, including placeholders.
     # Only seed a key that is entirely absent from the existing metadata.
-    for key in _HUMAN_TABLE_FIELDS:
+    for key in REFRESH_PRESERVED_TABLE_FIELDS:
         if key not in merged:
             merged[key] = fresh.get(key, "")
 
@@ -715,8 +685,8 @@ def _merge_metadata(existing: dict, fresh: dict) -> dict:
         ec = existing_cols.get(name, {})
 
         col = dict(fc)
-        # Preserve human column fields from existing
-        for key in _HUMAN_COLUMN_FIELDS:
+        # Preserve column policy fields from existing.
+        for key in REFRESH_PRESERVED_COLUMN_FIELDS:
             if key in ec:
                 col[key] = ec.get(key)
 

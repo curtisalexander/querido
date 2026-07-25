@@ -40,6 +40,7 @@ from querido.core.metadata import (
     read_table_doc,
     write_table_doc,
 )
+from querido.core.metadata_field import is_provenance
 from querido.core.quality import QualityResult
 from querido.core.values import ValuesResult
 
@@ -122,16 +123,6 @@ def _provenance(
     return prov
 
 
-def _is_auto_written(field: Any) -> bool:
-    """Return True if *field* is a provenance-wrapped auto-written value."""
-    return (
-        isinstance(field, dict)
-        and "value" in field
-        and "source" in field
-        and "confidence" in field
-    )
-
-
 def _is_human_field(field: Any) -> bool:
     """Return True if *field* is human-authored (plain value or confidence 1.0).
 
@@ -140,7 +131,7 @@ def _is_human_field(field: Any) -> bool:
     """
     if field is None:
         return False
-    if _is_auto_written(field):
+    if is_provenance(field):
         return float(field.get("confidence", 0)) >= 1.0
     # Plain scalar / list — check for placeholder / empty
     if isinstance(field, str):

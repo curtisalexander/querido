@@ -1,8 +1,10 @@
-# MCP thin wrapper — design (proposed 0.3.0 headline)
+# MCP thin wrapper — parked design draft
 
-Status: design draft, 2026-07-06. Promoted from the PLAN.md candidate list;
-not yet committed work. Read DIFFERENTIATION.md's "filter for future changes"
-before implementing.
+Status: uncommitted research, 2026-07-06. This document explores one possible
+adapter if real clients cannot use the shell; it has not been promoted into
+PLAN.md, no release is assigned, and implementation should not begin from this
+document. Current status lives in IDEAS.md. Read DIFFERENTIATION.md's "filter
+for future changes" before reconsidering it.
 
 ## Why now
 
@@ -10,9 +12,8 @@ The CLI is already MCP-ready by design: stable flags, structured `-f json`
 envelopes with `next_steps`, structured error codes with `try_next`, and no
 TTY-required paths. An MCP server makes qdo reachable from every MCP client
 (Claude Code, Claude Desktop, Continue, Zed, …) without the client having to
-know CLI conventions — and it is the natural launch headline for 0.3.0 after
-the quiet 0.2.0 PyPI debut: "the persistent-memory layer for data
-exploration, now an MCP server."
+know CLI conventions. Whether that access gap exists often enough to justify a
+new surface is deliberately unresolved; dogfood and user demand must answer it.
 
 ## Fit with the invariants
 
