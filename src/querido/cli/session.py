@@ -1,8 +1,8 @@
 """qdo session — manage agent-workflow sessions.
 
 Sessions are append-only JSONL logs of ``qdo`` invocations stored under
-``.qdo/sessions/<name>/``. Set ``QDO_SESSION=<name>`` in your shell to have
-every subsequent ``qdo`` call recorded into that session.
+``.qdo/sessions/<name>/``. Set both ``QDO_EXPERIMENTAL=1`` and
+``QDO_SESSION=<name>`` to record subsequent ``qdo`` calls.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def start(
         help="Accept the suggested name without prompting.",
     ),
 ) -> None:
-    """Create a new session directory and print the ``export QDO_SESSION`` hint.
+    """Create a new session directory and print activation hints.
 
     Sessions are nothing more than directories — ``start`` just creates one
     and reminds you to set the environment variable so subsequent ``qdo``
@@ -39,6 +39,7 @@ def start(
         qdo session start my-investigation
         qdo session start                       # prompts with a suggestion
         qdo session start --yes                 # accept the suggestion
+        export QDO_EXPERIMENTAL=1
         export QDO_SESSION=my-investigation
         qdo profile -c mydb -t orders
     """
@@ -61,9 +62,13 @@ def start(
     dir_.mkdir(parents=True, exist_ok=True)
     typer.echo(f"Created session directory: {dir_}")
     typer.echo("")
-    typer.echo("Activate it with one of:")
-    typer.echo(f"  export QDO_SESSION={name}           # bash/zsh")
-    typer.echo(f"  set -x QDO_SESSION {name}           # fish")
+    typer.echo("Activate experimental recording with:")
+    typer.echo("  export QDO_EXPERIMENTAL=1             # bash/zsh")
+    typer.echo(f"  export QDO_SESSION={name}")
+    typer.echo("")
+    typer.echo("Or in fish:")
+    typer.echo("  set -x QDO_EXPERIMENTAL 1")
+    typer.echo(f"  set -x QDO_SESSION {name}")
 
 
 @app.command(name="list")

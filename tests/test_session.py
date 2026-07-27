@@ -15,6 +15,11 @@ from querido.core import session
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _enable_experimental_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
+
+
 def _run(args: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> Result:
     """Invoke the CLI with a temporary cwd and optional env overrides."""
     env_full = {**os.environ, **(env or {})}
@@ -90,6 +95,18 @@ def test_extract_row_count_from_envelope() -> None:
 # ---------------------------------------------------------------------------
 # end-to-end CLI capture tests
 # ---------------------------------------------------------------------------
+
+
+def test_qdo_session_env_is_inert_without_experimental_mode(
+    tmp_path: Path, sqlite_path: str
+) -> None:
+    result = _run(
+        ["preview", "--connection", sqlite_path, "--table", "users", "--rows", "1"],
+        cwd=tmp_path,
+        env={"QDO_EXPERIMENTAL": "0", "QDO_SESSION": "disabled"},
+    )
+    assert result.exit_code == 0
+    assert not (tmp_path / ".qdo" / "sessions").exists()
 
 
 def test_qdo_session_captures_step(tmp_path: Path, sqlite_path: str) -> None:
@@ -230,6 +247,8 @@ def test_session_start_creates_dir(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert (tmp_path / ".qdo" / "sessions" / "investigation").is_dir()
     assert "investigation" in result.output
+    assert "export QDO_EXPERIMENTAL=1" in result.output
+    assert "export QDO_SESSION=investigation" in result.output
 
 
 def test_session_start_rejects_invalid_name(tmp_path: Path) -> None:

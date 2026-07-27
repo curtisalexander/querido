@@ -11,6 +11,7 @@ import yaml
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.core.metadata import metadata_history_dir, metadata_path
 from querido.core.metadata_score import (
     _freshness_score,
     peek_score,
@@ -126,7 +127,7 @@ def test_score_connection_sorts_worst_first(sqlite_path, tmp_path, monkeypatch):
     runner.invoke(app, ["metadata", "init", "-c", sqlite_path, "-t", "products"])
 
     # Fill description on products to raise its score
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "products.yaml"
+    meta_file = metadata_path(sqlite_path, "products")
     meta = yaml.safe_load(meta_file.read_text())
     for col in meta["columns"]:
         col["description"] = f"The {col['name']} column"
@@ -213,8 +214,8 @@ def test_metadata_suggest_without_apply(tmp_path, monkeypatch):
     assert sugg_by_field["valid_values"]["column"] == "status"
     # note has 75% nulls — not sparse at >95% threshold so shouldn't appear
     assert "likely_sparse" not in sugg_by_field
-    # Without --apply, the YAML should have no provenance-wrapped entries
     assert data["applied"] is None
+    assert not (tmp_path / ".qdo").exists()
 
 
 def test_metadata_suggest_with_apply(tmp_path, monkeypatch):
@@ -232,7 +233,10 @@ def test_metadata_suggest_with_apply(tmp_path, monkeypatch):
     assert data["applied"] is not None
     assert data["applied"]["written"]  # something got written
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
+    history_file = metadata_history_dir(db, "orders") / "history.jsonl"
+    assert meta_file.exists()
+    assert history_file.exists()
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
     # temporal on created_at with profile provenance

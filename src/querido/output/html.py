@@ -872,29 +872,6 @@ def format_assert_check_html(
     )
 
 
-def format_pivot_html(
-    result: dict,
-) -> str:
-    """Render pivot results as a standalone HTML page."""
-    rows = result["rows"]
-    if not rows:
-        return _html_page(
-            title="Pivot Results",
-            subtitle="No rows returned.",
-            table_html="<p>No data.</p>",
-        )
-
-    headers = result["headers"]
-    table_rows = [[row.get(h) for h in headers] for row in rows]
-
-    return _html_page(
-        title="Pivot Results",
-        subtitle=f"{result['row_count']} group(s)",
-        table_html=_build_table(headers, table_rows),
-        footer_text=f"qdo pivot — {result['row_count']} groups",
-    )
-
-
 def format_values_html(
     result: dict,
 ) -> str:
@@ -1246,7 +1223,6 @@ REGISTRY: dict[str, object] = {
     "joins": format_joins_html,
     "quality": format_quality_html,
     "assert_check": format_assert_check_html,
-    "pivot": format_pivot_html,
     "values": format_values_html,
     "catalog": format_catalog_html,
     "catalog_functions": format_catalog_functions_html,

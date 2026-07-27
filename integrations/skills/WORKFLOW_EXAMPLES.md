@@ -5,9 +5,14 @@ description: Annotated reference workflows bundled with qdo. Load this when you 
 
 # Bundled qdo workflow examples
 
-> **Experimental:** workflow schema and behavior may change before qdo 1.0.
+> **Experimental:** workflow commands require operator opt-in with
+> `QDO_EXPERIMENTAL=1`. Their CLI, schema, and recovery behavior carry no
+> compatibility promise before qdo 1.0.
 
-These workflows ship with qdo and are discoverable via `qdo workflow list` / `qdo workflow spec --examples`. They are intentionally small (<50 lines each) and each teaches a distinct pattern. Use them as starting points when authoring your own.
+These workflows ship with qdo and, after opt-in, are discoverable via `qdo
+workflow list` / `qdo workflow spec --examples`. They are intentionally small
+(<50 lines each) and each teaches a distinct pattern. Use them as starting
+points when authoring your own.
 
 Every workflow carries inline `# why:` comments explaining *why* each step is shaped the way it is — those comments are aimed at you (the agent authoring the next workflow).
 

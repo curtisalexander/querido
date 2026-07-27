@@ -163,17 +163,19 @@ def get_lessons(db_path: str, *, report_path: str | None = None) -> list[Lesson]
         ),
         Lesson(
             number=8,
-            title="answer — ad-hoc SQL and quick pivots",
+            title="answer — ad-hoc SQL",
             explanation=(
-                "Step 4: answer. Use `query` for real SQL and `pivot` for\n"
-                "  GROUP BY aggregations without authoring SQL by hand."
+                "Step 4: answer. Use `query` for explicit, reusable SQL,\n"
+                "  including GROUP BY aggregations."
             ),
             commands=[
                 f'query -c {db} --sql "select p.name, count(*) as sightings '
                 f"from parks p join wildlife_sightings ws "
                 f"on p.park_id = ws.park_id "
                 f'group by p.name order by sightings desc limit 10"',
-                f'pivot -c {db} -t visitor_stats -g trail_conditions -a "avg(visitors)"',
+                f'query -c {db} --sql "select trail_conditions, avg(visitors) as '
+                f"avg_visitors from visitor_stats group by trail_conditions "
+                f'order by trail_conditions"',
             ],
             notice=(
                 "Parks with more visitors tend to have more sightings —\n"
@@ -219,7 +221,8 @@ def get_lessons(db_path: str, *, report_path: str | None = None) -> list[Lesson]
                 "    qdo --help                    All commands\n"
                 "    qdo <command> --help          Options for one command\n"
                 "    qdo -f json <cmd>             Machine-readable output\n"
-                "    qdo workflow list             Pre-built investigation recipes\n"
+                "    QDO_EXPERIMENTAL=1 qdo workflow list\n"
+                "                                  Unstable investigation recipes\n"
                 "    qdo bundle export ...         Share metadata with a teammate\n"
                 "\n"
                 "  Coding-agent integration:\n"

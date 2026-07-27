@@ -225,6 +225,157 @@ def test_has_table_and_get_cached(tmp_path: Path, cache_sqlite: str):
         assert len(tables) == 3
 
 
+def test_cached_catalog_preserves_canonical_column_names_and_types(
+    tmp_path: Path, cache_sqlite: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from querido.cache import MetadataCache
+    from querido.connectors.sqlite import SQLiteConnector
+    from querido.core.catalog import get_catalog_cached
+
+    monkeypatch.setenv("QDO_CONFIG", str(tmp_path))
+    with MetadataCache() as cache, SQLiteConnector(cache_sqlite) as conn:
+        cache.sync("warehouse", conn)
+
+    catalog = get_catalog_cached("warehouse")
+
+    assert catalog is not None
+    users = next(table for table in catalog["tables"] if table["name"] == "users")
+    columns = {column["name"]: column["type"] for column in users["columns"]}
+    assert columns["id"] == "INTEGER"
+    assert columns["email"] == "TEXT"
+
+
+def test_tables_only_refresh_invalidates_full_snapshot_but_keeps_tables_usable(
+    tmp_path: Path, cache_sqlite: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from querido.cache import MetadataCache
+    from querido.connectors.sqlite import SQLiteConnector
+    from querido.core.catalog import get_catalog_cached
+
+    monkeypatch.setenv("QDO_CONFIG", str(tmp_path))
+    with MetadataCache() as cache, SQLiteConnector(cache_sqlite) as conn:
+        cache.sync("warehouse", conn)
+        cache.sync_tables_only("warehouse", conn)
+
+    assert get_catalog_cached("warehouse") is None
+    tables_catalog = get_catalog_cached("warehouse", tables_only=True)
+    assert tables_catalog is not None
+    assert {table["name"] for table in tables_catalog["tables"]} == {
+        "orders",
+        "user_summary",
+        "users",
+    }
+
+
+def test_partial_full_sync_is_not_a_complete_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from querido.cache import MetadataCache
+    from querido.core.catalog import get_catalog_cached
+
+    class PartialConnector:
+        supports_concurrent_queries = False
+
+        def get_tables(self) -> list[dict]:
+            return [
+                {"name": "good", "type": "table"},
+                {"name": "broken", "type": "table"},
+            ]
+
+        def get_columns(self, table: str) -> list[dict]:
+            if table == "broken":
+                raise RuntimeError("metadata unavailable")
+            return [{"name": "id", "type": "NUMBER", "nullable": False}]
+
+    monkeypatch.setenv("QDO_CONFIG", str(tmp_path))
+    with MetadataCache() as cache:
+        summary = cache.sync("warehouse", PartialConnector())  # type: ignore[arg-type]
+
+    assert summary["columns"] == 1
+    assert get_catalog_cached("warehouse") is None
+    assert get_catalog_cached("warehouse", tables_only=True) is not None
+
+
+def test_catalog_snapshot_preserves_successful_zero_column_table(tmp_path: Path) -> None:
+    from querido.cache import MetadataCache
+
+    class ZeroColumnConnector:
+        supports_concurrent_queries = False
+
+        def get_tables(self) -> list[dict]:
+            return [{"name": "external_object", "type": "table"}]
+
+        def get_columns(self, table: str) -> list[dict]:
+            return []
+
+    with MetadataCache(tmp_path / "cache.db") as cache:
+        cache.sync("warehouse", ZeroColumnConnector())  # type: ignore[arg-type]
+        catalog = cache.get_catalog_snapshot("warehouse")
+
+    assert catalog is not None
+    assert catalog["tables"][0]["columns"] == []
+
+
+def test_catalog_snapshot_uses_explicit_read_transaction(
+    tmp_path: Path, cache_sqlite: str
+) -> None:
+    from querido.cache import MetadataCache
+    from querido.connectors.sqlite import SQLiteConnector
+
+    with MetadataCache(tmp_path / "cache.db") as cache, SQLiteConnector(cache_sqlite) as conn:
+        cache.sync("warehouse", conn)
+        statements: list[str] = []
+        cache._conn.set_trace_callback(statements.append)
+        catalog = cache.get_catalog_snapshot("warehouse")
+
+    assert catalog is not None
+    assert statements[0] == "begin"
+    assert statements[-1] == "COMMIT"
+
+
+def test_cli_full_sync_retries_tables_only_warm(
+    cache_sqlite: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from querido.cache import MetadataCache
+    from querido.connectors.sqlite import SQLiteConnector
+
+    monkeypatch.setenv("QDO_CONFIG", str(tmp_path))
+    with MetadataCache() as cache, SQLiteConnector(cache_sqlite) as conn:
+        cache.sync_tables_only(cache_sqlite, conn)
+
+    result = runner.invoke(app, ["cache", "sync", "-c", cache_sqlite])
+    assert result.exit_code == 0, result.output
+    assert "Cached" in result.output
+    with MetadataCache() as cache:
+        assert cache.are_columns_fresh(cache_sqlite)
+
+
+def test_cli_full_sync_retries_partial_snapshot(
+    cache_sqlite: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from querido.cache import MetadataCache
+
+    class PartialConnector:
+        supports_concurrent_queries = False
+
+        def get_tables(self) -> list[dict]:
+            return [{"name": "broken", "type": "table"}]
+
+        def get_columns(self, table: str) -> list[dict]:
+            raise RuntimeError("metadata unavailable")
+
+    monkeypatch.setenv("QDO_CONFIG", str(tmp_path))
+    with MetadataCache() as cache:
+        cache.sync(cache_sqlite, PartialConnector())  # type: ignore[arg-type]
+        assert not cache.are_columns_fresh(cache_sqlite)
+
+    result = runner.invoke(app, ["cache", "sync", "-c", cache_sqlite])
+    assert result.exit_code == 0, result.output
+    assert "Cached" in result.output
+    with MetadataCache() as cache:
+        assert cache.are_columns_fresh(cache_sqlite)
+
+
 # -- CLI command tests --------------------------------------------------------
 
 

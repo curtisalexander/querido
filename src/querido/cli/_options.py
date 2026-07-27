@@ -22,15 +22,20 @@ dbtype_opt = typer.Option(
 def resolve_write_metadata(flag: bool) -> bool:
     """Resolve the effective ``--write-metadata`` setting.
 
-    Returns True when the explicit *flag* is set, or when ``QDO_AUTO_CAPTURE``
-    is truthy (``1``/``true``/``yes``/``on``, case-insensitive). This is the
-    single choke point shared by ``context``/``profile``/``values``/``quality``
-    so the opt-in env var behaves identically across all four.
+    The explicit flag is stable. Ambient auto-capture is experimental and
+    requires both ``QDO_EXPERIMENTAL`` and ``QDO_AUTO_CAPTURE`` to be truthy.
+    This is the single choke point shared by
+    ``context``/``profile``/``values``/``quality``.
     """
     import os
 
     if flag:
         return True
+
+    from querido._experimental import experimental_enabled
+
+    if not experimental_enabled():
+        return False
     env = os.environ.get("QDO_AUTO_CAPTURE", "").strip().lower()
     return env in {"1", "true", "yes", "on"}
 

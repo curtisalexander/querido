@@ -232,7 +232,7 @@ def test_diff_since_session_snapshot(tmp_path: Path) -> None:
     snap = _run(
         ["-f", "json", "inspect", "-c", db_path, "-t", "users"],
         cwd=tmp_path,
-        env={"QDO_SESSION": "baseline"},
+        env={"QDO_EXPERIMENTAL": "1", "QDO_SESSION": "baseline"},
     )
     assert snap.exit_code == 0, snap.output
 
@@ -266,7 +266,7 @@ def test_diff_since_session_missing_snapshot_structured_error(tmp_path: Path) ->
     _run(
         ["inspect", "-c", db_path, "-t", "users"],
         cwd=tmp_path,
-        env={"QDO_SESSION": "baseline"},
+        env={"QDO_EXPERIMENTAL": "1", "QDO_SESSION": "baseline"},
     )
 
     result = _run(

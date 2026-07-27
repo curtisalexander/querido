@@ -67,7 +67,9 @@ def quality(
     """Show data shape signals and violations of stored constraints.
 
     Null rates and uniqueness are descriptive signals. A column fails only
-    when observed data contradicts a stored constraint such as valid_values.
+    when observed data contradicts authoritative valid_values: a plain
+    human-authored list or provenance with confidence 1.0. Lower-confidence
+    captured values remain informational.
 
     By default, tables over 1M rows are automatically sampled for speed.
     Distinct counts use approximate algorithms on DuckDB and Snowflake.

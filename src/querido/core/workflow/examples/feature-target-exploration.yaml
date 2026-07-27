@@ -69,7 +69,7 @@ steps:
   # in SQL; final math and p-values in Python. Needs `querido[stats]`
   # extra (numpy + scipy) for distribution functions.
   #
-  # gap: group-stats with multiple aggregates. Extends pivot: for a
+  # gap: group-stats with multiple aggregates. For a
   # categorical feature split by target, show count + mean(target) +
   # std(target) + confidence bounds per group. Pure SQL, no new deps.
 outputs:

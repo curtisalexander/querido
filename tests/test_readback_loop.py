@@ -26,6 +26,7 @@ import pytest
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.core.metadata import metadata_path
 
 runner = CliRunner()
 
@@ -174,10 +175,10 @@ def test_context_write_then_readback(
 # different invariant (side-effectful behavioral change) and stays standalone.
 
 
-def test_quality_flags_rows_violating_stored_valid_values(
+def test_quality_does_not_enforce_inferred_valid_values(
     tmp_path: Path, make_sqlite_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Stored valid_values drive an enum-membership check in quality."""
+    """Observed valid_values remain visible but do not become a quality policy."""
     monkeypatch.chdir(tmp_path)
     db = make_sqlite_db(
         str(tmp_path / "violations.db"),
@@ -207,6 +208,40 @@ def test_quality_flags_rows_violating_stored_valid_values(
 
     payload = json.loads(result.output)
     status = _status_entry(payload["data"]["columns"])
-    assert status.get("invalid_count") == 1
-    assert any("not in valid_values" in issue for issue in status.get("issues") or [])
-    assert status.get("status") == "fail"
+    assert sorted(status.get("valid_values") or []) == ["active", "inactive", "pending"]
+    assert "invalid_count" not in status
+    assert not any("not in valid_values" in issue for issue in status.get("issues") or [])
+
+
+@pytest.mark.parametrize("wrapped", [False, True], ids=["plain-human", "confidence-1"])
+def test_quality_enforces_authoritative_valid_values(
+    tmp_path: Path, make_sqlite_db, monkeypatch: pytest.MonkeyPatch, wrapped: bool
+) -> None:
+    """Human/plain and confidence-1 valid_values fail on unapproved values."""
+    monkeypatch.chdir(tmp_path)
+    db = make_sqlite_db(
+        str(tmp_path / "authority.db"),
+        tables={
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT NOT NULL)": [
+                "INSERT INTO orders VALUES (1, 'active')",
+                "INSERT INTO orders VALUES (2, 'archived')",
+            ],
+        },
+    )
+    runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
+    import yaml
+
+    path = metadata_path(db, "orders")
+    meta = yaml.safe_load(path.read_text())
+    status_meta = next(col for col in meta["columns"] if col["name"] == "status")
+    values: object = ["active"]
+    if wrapped:
+        values = {"value": ["active"], "source": "human", "confidence": 1.0}
+    status_meta["valid_values"] = values
+    path.write_text(yaml.safe_dump(meta))
+
+    result = runner.invoke(app, ["-f", "json", "quality", "-c", db, "-t", "orders"])
+    assert result.exit_code == 0, result.output
+    status = _status_entry(json.loads(result.output)["data"]["columns"])
+    assert status["invalid_count"] == 1
+    assert status["status"] == "fail"

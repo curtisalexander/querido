@@ -1,16 +1,20 @@
 ---
 name: qdo-workflow-authoring
 description: Write declarative qdo workflows — YAML files that compose qdo commands into parameterized, repeatable investigations. Load this when asked to author, edit, debug, or convert a qdo workflow, or when `qdo workflow` appears in the task.
-compatibility: Requires qdo >= 0.1.0 (includes `qdo workflow run/lint/list/show/from-session`).
+compatibility: Requires qdo >= 0.2.0 and operator opt-in with QDO_EXPERIMENTAL=1.
 ---
 
 # Authoring qdo workflows
 
-> **Experimental:** workflow schema and behavior may change before qdo 1.0.
+> **Experimental:** workflow commands are absent unless the operator sets
+> `QDO_EXPERIMENTAL=1`. The CLI, schema, and recovery behavior carry no
+> compatibility promise before qdo 1.0. Do not enable the mode on the user's behalf.
 
 A qdo workflow is a **YAML file** that composes `qdo` subcommands into a parameterized, linearly-executed investigation. Workflows are files, not code — only `qdo` invocations, typed inputs, captured step outputs, and simple conditionals are permitted. No shell escape, no embedded Python.
 
-Canonical invocation: **`qdo workflow run <name> [key=value...]`**. Do not expect top-level `qdo <workflow-name>` to work — it does not.
+After operator opt-in, the canonical invocation is **`qdo workflow run <name>
+[key=value...]`**. Do not expect top-level `qdo <workflow-name>` to work — it
+does not.
 
 ## When to write a workflow
 
@@ -236,7 +240,8 @@ Every `qdo workflow run` executes under a session. If `QDO_SESSION` is already s
 
 ## How to author efficiently
 
-1. **Investigate first, codify second.** Run the commands interactively under `QDO_SESSION=<name>` until you like the shape. Then:
+1. **Investigate first, codify second.** After experimental mode is enabled,
+   run commands interactively under `QDO_SESSION=<name>` until you like the shape. Then:
    ```bash
    qdo workflow from-session <name> --name <workflow-name> -o .qdo/workflows/<workflow-name>.yaml
    ```
@@ -344,6 +349,8 @@ outputs:
 ## Cheatsheet
 
 ```bash
+export QDO_EXPERIMENTAL=1
+
 # Discover
 qdo workflow list
 qdo workflow spec                    # JSON Schema for YAML authoring
@@ -351,8 +358,8 @@ qdo workflow spec --examples         # bundled example workflows
 qdo workflow show <name>             # print a workflow's YAML
 
 # Author from a recent investigation
-QDO_SESSION=my-work qdo catalog -c mydb
-QDO_SESSION=my-work qdo context -c mydb -t orders
+QDO_EXPERIMENTAL=1 QDO_SESSION=my-work qdo catalog -c mydb
+QDO_EXPERIMENTAL=1 QDO_SESSION=my-work qdo context -c mydb -t orders
 qdo workflow from-session my-work --name orders-summary \
   -o .qdo/workflows/orders-summary.yaml
 

@@ -12,9 +12,10 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from querido.core.metadata import (
-    get_metadata_dir,
+    get_metadata_read_dir,
     metadata_path,
-    read_table_doc,
+    read_connection_doc,
+    show_metadata,
 )
 from querido.core.metadata_field import DERIVED_COLUMN_FIELDS
 from querido.core.metadata_write import (
@@ -149,13 +150,13 @@ def score_connection(connection: str) -> dict:
     Tables are returned sorted worst-first so the output makes clear
     where the next author effort should go.
     """
-    meta_dir = get_metadata_dir(connection)
+    meta_dir = get_metadata_read_dir(connection)
     if not meta_dir.exists():
         return {"connection": connection, "tables": [], "average_score": None}
 
     rows: list[dict] = []
     for yaml_file in sorted(meta_dir.glob("*.yaml")):
-        meta = read_table_doc(yaml_file)
+        meta = read_connection_doc(yaml_file, connection)
         if meta is None:
             continue
         rows.append(score_table(meta, mtime=yaml_file.stat().st_mtime))
@@ -259,7 +260,11 @@ def build_suggestions(
             )
             candidates.extend(derive_from_values(values_result))
 
-    meta = read_table_doc(metadata_path(connection, table)) or {}
+    meta = show_metadata(connection, table) or {
+        "columns": [
+            {"name": col.get("name")} for col in col_info if isinstance(col.get("name"), str)
+        ]
+    }
     return _filter_novel(candidates, meta, force=force)
 
 
@@ -326,7 +331,7 @@ def peek_score(connection: str, table: str) -> float | None:
     path = metadata_path(connection, table)
     if not path.exists():
         return None
-    meta = read_table_doc(path)
+    meta = read_connection_doc(path, connection)
     if not meta:
         return None
     result = score_table(meta, mtime=path.stat().st_mtime)

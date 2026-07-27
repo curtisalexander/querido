@@ -25,6 +25,11 @@ from querido.output.report_html import render_session_report
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _enable_experimental_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
+
+
 def _run(args: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> Result:
     """Invoke the CLI from *cwd* with optional env overrides."""
     env_full = {**os.environ, **(env or {})}

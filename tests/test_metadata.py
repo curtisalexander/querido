@@ -8,6 +8,7 @@ import yaml
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.core.metadata import metadata_path
 
 runner = CliRunner()
 
@@ -21,8 +22,7 @@ def test_metadata_init(sqlite_path: str, tmp_path: Path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
 
-    # File should exist — connection name is sanitized (stem of path)
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     assert meta_file.exists()
 
     meta = yaml.safe_load(meta_file.read_text())
@@ -42,7 +42,7 @@ def test_written_metadata_carries_schema_version(sqlite_path: str, tmp_path: Pat
     result = runner.invoke(app, ["metadata", "init", "-c", sqlite_path, "-t", "users"])
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     text = meta_file.read_text()
     meta = yaml.safe_load(text)
     assert meta.get("schema_version") == 1
@@ -121,7 +121,7 @@ def test_metadata_init_resolves_table_case(sqlite_path: str, tmp_path: Path, mon
         ["metadata", "init", "-c", sqlite_path, "-t", "USERS"],
     )
     assert result.exit_code == 0, result.output
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     assert meta_file.exists()
 
 
@@ -201,7 +201,7 @@ def test_metadata_refresh(sqlite_path: str, tmp_path: Path, monkeypatch):
     runner.invoke(app, ["metadata", "init", "-c", sqlite_path, "-t", "users"])
 
     # Simulate filling in human fields
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     meta = yaml.safe_load(meta_file.read_text())
     meta["table_description"] = "My user table"
     meta["data_owner"] = "Team A"
@@ -289,7 +289,7 @@ def test_metadata_completeness(sqlite_path: str, tmp_path: Path, monkeypatch):
 
     # Adding column descriptions should move the score well above the
     # freshness-only baseline — the completeness field is no longer frozen.
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     meta = yaml.safe_load(meta_file.read_text())
     for col in meta.get("columns", []):
         col["description"] = f"Description for {col.get('name')}"
@@ -350,15 +350,14 @@ def test_metadata_env_override(sqlite_path: str, tmp_path: Path, monkeypatch):
         ["metadata", "init", "-c", sqlite_path, "-t", "users"],
     )
     assert result.exit_code == 0
-    # Connection path is sanitized to stem: /path/to/test.db → "test"
-    assert (Path(custom_dir) / "test" / "users.yaml").exists()
+    assert metadata_path(sqlite_path, "users").exists()
 
 
 def test_metadata_search_prefers_matching_column(sqlite_path: str, tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(app, ["metadata", "init", "-c", sqlite_path, "-t", "users"])
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     meta = yaml.safe_load(meta_file.read_text())
     meta["table_description"] = "Application users and account owners"
     meta["data_owner"] = "Identity team"
@@ -405,7 +404,7 @@ def test_metadata_search_rich_output(sqlite_path: str, tmp_path: Path, monkeypat
     monkeypatch.chdir(tmp_path)
     runner.invoke(app, ["metadata", "init", "-c", sqlite_path, "-t", "users"])
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     meta = yaml.safe_load(meta_file.read_text())
     meta["columns"][1]["description"] = "Customer email address"
     with open(meta_file, "w") as f:

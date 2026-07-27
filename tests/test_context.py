@@ -179,7 +179,7 @@ def test_context_honors_show_sql_duckdb(duckdb_path: str) -> None:
 
 def test_context_envelope_carries_sql_field(sqlite_path: str) -> None:
     """The rendered SQL is threaded through the envelope's ``data`` for
-    agents that want to understand what ran (consistent with ``pivot``)."""
+    agents that want to understand what ran (consistent with ``query``)."""
     result = runner.invoke(app, ["-f", "json", "context", "-c", sqlite_path, "-t", "orders"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)["data"]

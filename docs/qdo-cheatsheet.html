@@ -452,7 +452,8 @@
           <div class="tip" style="margin-top:4px"><strong>Template</strong> auto-populates column stats &amp; sample values, leaving <span class="cmd">&lt;business_definition&gt;</span> placeholders to fill in.</div>
         </div>
         <div class="scenario">
-          <div class="scenario-title">Replay an investigation</div>
+          <div class="scenario-title">Replay an investigation (experimental mode)</div>
+          <div class="row"><span class="k">export QDO_EXPERIMENTAL=1</span><span class="d">Enable unstable session/workflow routes</span></div>
           <div class="row"><span class="k">qdo session show scratch</span><span class="d">Review recorded steps</span></div>
           <div class="row"><span class="k">qdo session replay scratch</span><span class="d">Rerun into a fresh replay session</span></div>
           <div class="row"><span class="k">qdo session replay scratch --into rerun</span><span class="d">Choose the replay session name</span></div>
@@ -486,7 +487,7 @@
       <div class="row"><span class="k">qdo catalog ... --tables-only</span><span class="d">Just table names</span></div>
       <div class="row"><span class="k">qdo values -c CONN -t T -C COL</span><span class="d">All distinct values</span></div>
       <div class="row"><span class="k">qdo values ... --max 50</span><span class="d">Limit distinct values</span></div>
-      <div class="row"><span class="k">qdo pivot -c CONN -t T -g COL -a "sum(c)"</span><span class="d">GROUP BY aggregation</span></div>
+      <div class="row"><span class="k">qdo query -c CONN --sql "select … group by …"</span><span class="d">GROUP BY aggregation</span></div>
       <div class="row"><span class="k">qdo quality -c CONN -t TABLE</span><span class="d">Null/uniqueness per column</span></div>
       <div class="row"><span class="k">qdo quality ... --check-duplicates</span><span class="d">+ duplicate row check</span></div>
       <div class="row"><span class="k">qdo freshness -c CONN -t TABLE</span><span class="d">Temporal column + recency</span></div>

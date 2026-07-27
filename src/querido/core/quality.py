@@ -91,14 +91,15 @@ def get_quality(
         connector, source, all_columns, approx=use_approx
     )
 
-    # Merge stored metadata onto each column + run enum-membership checks
-    # against any column with stored valid_values.
+    # Merge all stored metadata for presentation, but enforce only approved
+    # valid_values. Inferred observations remain useful context, not policy.
     if connection:
-        from querido.core.metadata import load_column_metadata
+        from querido.core.metadata import load_authoritative_valid_values, load_column_metadata
 
         stored = load_column_metadata(connection, table)
         if stored:
-            _apply_stored_metadata(connector, source, col_results, stored)
+            constraints = load_authoritative_valid_values(connection, table)
+            _apply_stored_metadata(connector, source, col_results, stored, constraints)
 
     # Optional duplicate row check (always against the real table, not sample)
     duplicate_rows = None
@@ -243,10 +244,11 @@ def _apply_stored_metadata(
     source: str,
     col_results: list[dict],
     stored: dict[str, dict],
+    authoritative_valid_values: dict[str, list],
 ) -> None:
     """Merge stored metadata onto each column result and run enum checks.
 
-    For every column with stored ``valid_values``, issues a single
+    For every column with authoritative ``valid_values``, issues a single
     ``count(*) where col not in (...)`` query and records the result
     as ``invalid_count`` plus an issue + elevated status.
     """
@@ -265,7 +267,10 @@ def _apply_stored_metadata(
         valid_values = fields.get("valid_values")
         if isinstance(valid_values, list) and valid_values:
             col["valid_values"] = valid_values
-            invalid_count = _count_invalid(connector, source, name, valid_values)
+            constraint = authoritative_valid_values.get(name)
+            if not constraint:
+                continue
+            invalid_count = _count_invalid(connector, source, name, constraint)
             col["invalid_count"] = invalid_count
             if invalid_count > 0:
                 issues = col.get("issues") or []

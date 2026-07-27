@@ -12,10 +12,10 @@ is `qdo`.
 
 ### Added
 
-- **Auto-capture** — `context --write-metadata`, a capture hint at the end of
-  `context` / `quality` rich output when derived fields aren't stored yet, and
-  opt-in `QDO_AUTO_CAPTURE=1` to auto-persist from `context` / `profile` /
-  `values` / `quality`.
+- **Auto-capture** — `context --write-metadata` and a capture hint at the end
+  of `context` / `quality` rich output when derived fields aren't stored yet.
+  The ambient `QDO_AUTO_CAPTURE=1` mode remains experimental and also requires
+  `QDO_EXPERIMENTAL=1`.
 - **On-disk contract versioning** — metadata YAML, connection/column-set TOML,
   bundle manifests, and session JSONL records now carry format versions and
   refuse newer incompatible data instead of silently misreading it. The
@@ -30,6 +30,13 @@ is `qdo`.
 
 ### Changed
 
+- The default CLI now omits the unstable `workflow` and `session` command
+  groups. Set `QDO_EXPERIMENTAL=1` to register both under an Experimental help
+  category and to enable ambient `QDO_SESSION` recording. Their schemas,
+  recovery behavior, and APIs carry no compatibility promise before 1.0.
+- `qdo overview` remains an invokable offline reference but is hidden from root
+  help and first steps. Its JSON form is now derived only from live Typer/Click
+  metadata; the manually maintained output-shape registry was removed.
 - Agent-document verification may use either the budget-guarded Claude harness
   or the strict 45/45 subscription-backed Codex `codex exec` harness. Current
   Codex matrix coverage is **45/45 (100%)** across `gpt-5.4-mini`, `gpt-5.4`,
@@ -57,6 +64,11 @@ is `qdo`.
   `output/` no longer import from `cli/`.
 - The sdist no longer ships internal process docs (PLAN, IDEAS,
   archived planning and review documents).
+
+### Removed
+
+- **`qdo pivot`** — use explicit `group by` SQL with `qdo query`. Removing the
+  restricted aggregation mini-language leaves one composable query path.
 
 ### Fixed
 

@@ -1078,33 +1078,6 @@ def format_assert_check(
     return "\n".join(lines)
 
 
-# -- pivot --------------------------------------------------------------------
-
-
-def format_pivot(
-    result: dict,
-    fmt: str,
-) -> str:
-    rows = result["rows"]
-    if not rows:
-        return "" if fmt == "csv" else "Pivot returned no rows."
-
-    if fmt == "json":
-        return json.dumps(result, indent=2, default=str)
-
-    if fmt == "csv":
-        return dicts_to_csv(rows)
-
-    # markdown
-    headers = result["headers"]
-    md_rows = [[str(v) if v is not None else "" for v in row.values()] for row in rows]
-    lines = [f"## Pivot Results ({result['row_count']} groups)", ""]
-    lines.append(to_markdown_table(headers, md_rows))
-    lines.append("")
-    lines.append(f"{result['row_count']} group(s)")
-    return "\n".join(lines)
-
-
 # -- values -------------------------------------------------------------------
 
 
@@ -1644,7 +1617,6 @@ REGISTRY: dict[str, object] = {
     "joins": format_joins,
     "quality": format_quality,
     "assert_check": format_assert_check,
-    "pivot": format_pivot,
     "values": format_values,
     "catalog": format_catalog,
     "catalog_functions": format_catalog_functions,

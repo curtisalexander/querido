@@ -5,6 +5,13 @@ from __future__ import annotations
 from querido.core.next_steps._helpers import _step
 
 
+def _experimental_step(argv: list[str], why: str) -> dict:
+    """Build a self-contained command for an opt-in CLI route."""
+    step = _step(argv, why)
+    step["cmd"] = f"QDO_EXPERIMENTAL=1 {step['cmd']}"
+    return step
+
+
 def for_error(
     code: str,
     *,
@@ -84,31 +91,21 @@ def for_error(
 
     elif code == "SESSION_NOT_FOUND":
         steps.append(
-            _step(
+            _experimental_step(
                 ["qdo", "session", "list"],
                 "List recorded sessions to find the right name.",
             )
         )
 
     elif code == "SESSION_STEP_UNSTRUCTURED":
-        steps.append(
-            _step(
-                [
-                    "QDO_SESSION=<name>",
-                    "qdo",
-                    "-f",
-                    "json",
-                    "query",
-                    "-c",
-                    "<connection>",
-                    "--sql",
-                    "<sql>",
-                ],
-                "Re-record the source step with -f json so --from can replay its SQL envelope.",
-            )
+        step = _step(
+            ["qdo", "-f", "json", "query", "-c", "<connection>", "--sql", "<sql>"],
+            "Re-record the source step with -f json so --from can replay its SQL envelope.",
         )
+        step["cmd"] = f"QDO_EXPERIMENTAL=1 QDO_SESSION='<name>' {step['cmd']}"
+        steps.append(step)
         steps.append(
-            _step(
+            _experimental_step(
                 ["qdo", "session", "show", "<session>"],
                 "Inspect the session to find a step already recorded as JSON.",
             )
@@ -121,7 +118,7 @@ def for_error(
         "SESSION_STEP_REF_INVALID",
     }:
         steps.append(
-            _step(
+            _experimental_step(
                 ["qdo", "session", "show", "<session>"],
                 "Inspect the session and pick a recorded query step reference.",
             )
@@ -129,14 +126,14 @@ def for_error(
 
     elif code == "SESSION_SNAPSHOT_NOT_FOUND":
         if connection and table:
-            steps.append(
-                _step(
-                    ["qdo", "-f", "json", "inspect", "-c", connection, "-t", table],
-                    "Record a structured snapshot before diffing against a session.",
-                )
+            step = _step(
+                ["qdo", "-f", "json", "inspect", "-c", connection, "-t", table],
+                "Record a structured snapshot before diffing against a session.",
             )
+            step["cmd"] = f"QDO_EXPERIMENTAL=1 QDO_SESSION='<session>' {step['cmd']}"
+            steps.append(step)
         steps.append(
-            _step(
+            _experimental_step(
                 ["qdo", "session", "show", "<session>"],
                 "Inspect the session to confirm it captured this table in structured form.",
             )
@@ -209,7 +206,7 @@ def for_workflow_step_failed(
 
     if session:
         steps.append(
-            _step(
+            _experimental_step(
                 ["qdo", "session", "show", session],
                 "See every step this run recorded (step-by-step stdout is saved).",
             )
@@ -227,7 +224,7 @@ def for_workflow_step_failed(
         )
 
     steps.append(
-        _step(
+        _experimental_step(
             ["qdo", "workflow", "run", workflow, "--verbose"],
             "Re-run with --verbose to stream each step's stdout as it executes.",
         )
@@ -235,7 +232,7 @@ def for_workflow_step_failed(
 
     if timed_out:
         steps.append(
-            _step(
+            _experimental_step(
                 ["qdo", "workflow", "run", workflow, "--step-timeout", "0"],
                 "Disable the step timeout for a one-off run (agents: use with care).",
             )

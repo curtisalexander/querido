@@ -14,7 +14,7 @@ own query execution.
 ```diagram
 ┌──────────────────────────────────────────────────────────────┐
 │ Public interface                                             │
-│ qdo CLI · JSON envelope · metadata/session/bundle file specs │
+│ qdo CLI · JSON envelope · metadata/bundle file specs         │
 └──────────────────────────────┬───────────────────────────────┘
                                │
 ┌──────────────────────────────▼───────────────────────────────┐
@@ -92,9 +92,11 @@ qdo is **CLI-first**. Compatibility treatment applies to:
 2. JSON envelopes: `{command, data, next_steps, meta}` for scanning commands.
 3. Structured error codes and `try_next` records where documented or covered by
    contract tests.
-4. Versioned metadata, bundle, config, and session-record formats. Sessions
-   remain append-only JSONL rather than requiring a database or service.
+4. Versioned metadata, bundle, and config formats.
 5. `querido.__version__`.
+
+Session records and workflow YAML are intentionally outside this compatibility
+boundary while their CLI routes remain experimental.
 
 The package includes `py.typed` so internal annotations remain useful to
 contributors, but importable `querido.core`, `querido.connectors`, and
@@ -201,15 +203,16 @@ overwritten. Managed writes create snapshots so `metadata undo` can recover.
 
 ### Sessions and workflows
 
-With `QDO_SESSION=<name>`, the root CLI callback records each invocation to
-`.qdo/sessions/<name>/steps.jsonl` and stores stdout beside it. There is no
-daemon. Session SQL can be reused by `query --from` and `export --from` when the
-source step was recorded as structured JSON.
+With both `QDO_EXPERIMENTAL=1` and `QDO_SESSION=<name>`, the root CLI callback
+records each invocation to `.qdo/sessions/<name>/steps.jsonl` and stores stdout
+beside it. There is no daemon. Session SQL can be reused by `query --from` and
+`export --from` when the source step was recorded as structured JSON.
 
 Workflows are YAML files executed as qdo subprocesses. Their boundary is
 intentionally separate from core operations: they orchestrate the public CLI,
 which keeps workflows honest about what users and agents can invoke. The schema
-and recovery behavior remain experimental.
+and recovery behavior remain experimental. Both top-level CLI groups are absent
+unless `QDO_EXPERIMENTAL=1`; no compatibility promise applies before 1.0.
 
 ## Pay for what you use
 

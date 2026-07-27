@@ -45,6 +45,11 @@ from querido.core.workflow.runner import (
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _enable_experimental_workflows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
+
+
 # -----------------------------------------------------------------------------
 # Expression evaluator
 # -----------------------------------------------------------------------------

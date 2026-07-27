@@ -2,6 +2,7 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
 from typer.testing import CliRunner
 
 from querido import __version__
@@ -10,8 +11,9 @@ from querido.cli.main import app
 runner = CliRunner()
 
 
-def test_root_help_preserves_progressive_discovery_contract():
-    """Root help must promote the core before optional and experimental surfaces."""
+def test_root_help_preserves_progressive_discovery_contract(monkeypatch: pytest.MonkeyPatch):
+    """Root help promotes the stable core and omits hidden or experimental routes."""
+    monkeypatch.delenv("QDO_EXPERIMENTAL", raising=False)
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
@@ -20,11 +22,36 @@ def test_root_help_preserves_progressive_discovery_contract():
     )
     for command in ("catalog", "context", "metadata", "query"):
         assert command in result.output
-    assert "Experimental declarative workflow runner" in result.output
+    for hidden in ("workflow", "session", "pivot", "overview"):
+        assert hidden not in result.output
     assert "requires querido[snowflake]" in result.output
     assert "catalog -c ./data.db" in result.output
     assert "agent install skill" in result.output
     assert "provider-neutral coding-agent" in result.output
+
+
+def test_experimental_mode_registers_unstable_commands(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
+
+    help_result = runner.invoke(app, ["--help"])
+    assert help_result.exit_code == 0
+    assert "Experimental Commands" in help_result.output
+    assert "workflow" in help_result.output
+    assert "session" in help_result.output
+
+    workflow_result = runner.invoke(app, ["workflow", "spec"])
+    assert workflow_result.exit_code == 0
+    assert '"title": "qdo workflow"' in workflow_result.output
+
+
+@pytest.mark.parametrize("command", ["workflow", "session"])
+def test_experimental_commands_are_not_accepted_by_default(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    monkeypatch.delenv("QDO_EXPERIMENTAL", raising=False)
+    result = runner.invoke(app, [command, "--help"])
+    assert result.exit_code != 0
+    assert "No such command" in result.output
 
 
 def test_root_help_does_not_import_optional_dependencies():

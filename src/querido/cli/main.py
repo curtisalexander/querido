@@ -18,10 +18,10 @@ from querido.cli._options import VALID_FORMATS
 # the module for the subcommand actually being invoked.  This avoids paying
 # the import cost of every subcommand on every CLI call (including --help).
 
-# Commands are organized by category for --help display.  Each entry is
+# Stable commands are organized by category for --help display. Each entry is
 # (command_name, module_path, help_text).  The order here controls the
 # order in the help output.
-_COMMAND_CATEGORIES: list[tuple[str, list[tuple[str, str, str]]]] = [
+_STABLE_COMMAND_CATEGORIES: list[tuple[str, list[tuple[str, str, str]]]] = [
     (
         "Start Here",
         [
@@ -58,20 +58,8 @@ _COMMAND_CATEGORIES: list[tuple[str, list[tuple[str, str, str]]]] = [
             ),
             ("diff", "querido.cli.diff", "Compare schemas between two tables."),
             ("joins", "querido.cli.joins", "Discover likely join keys between tables."),
-            ("pivot", "querido.cli.pivot", "Pivot / aggregate table data."),
             ("explain", "querido.cli.explain", "Show query execution plan (EXPLAIN)."),
             ("export", "querido.cli.export", "Export data to a file (csv, tsv, json, jsonl)."),
-        ],
-    ),
-    (
-        "Automate And Share",
-        [
-            (
-                "workflow",
-                "querido.cli.workflow",
-                "Experimental declarative workflow runner.",
-            ),
-            ("session", "querido.cli.session", "Manage agent-workflow sessions."),
         ],
     ),
     (
@@ -121,19 +109,35 @@ _COMMAND_CATEGORIES: list[tuple[str, list[tuple[str, str, str]]]] = [
             ),
         ],
     ),
-    (
-        "Reference",
-        [
-            ("overview", "querido.cli.overview", "Print CLI overview (markdown)."),
-        ],
-    ),
 ]
 
-# Flatten for lookup — preserves the same {name: (module, help)} structure
-# that LazyGroup.get_command() expects.
-_SUBCOMMANDS: dict[str, tuple[str, str]] = {
-    name: (mod, help_text) for _, cmds in _COMMAND_CATEGORIES for name, mod, help_text in cmds
-}
+_EXPERIMENTAL_COMMANDS = [
+    ("workflow", "querido.cli.workflow", "Unstable declarative workflow runner."),
+    ("session", "querido.cli.session", "Unstable investigation session recorder."),
+]
+
+# ``overview`` remains an offline reference route, but is deliberately absent
+# from root help and first steps so it does not compete with the core workflow.
+_HIDDEN_COMMANDS = [
+    ("overview", "querido.cli.overview", "Print the complete offline CLI reference."),
+]
+
+
+def command_categories() -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """Return the command map for the current experimental-mode setting."""
+    from querido._experimental import experimental_enabled
+
+    categories = list(_STABLE_COMMAND_CATEGORIES)
+    if experimental_enabled():
+        categories.append(("Experimental", _EXPERIMENTAL_COMMANDS))
+    return categories
+
+
+def _subcommands() -> dict[str, tuple[str, str]]:
+    """Return invokable lazy commands for the current process environment."""
+    commands = [command for _, category in command_categories() for command in category]
+    commands.extend(_HIDDEN_COMMANDS)
+    return {name: (module, help_text) for name, module, help_text in commands}
 
 
 class LazyGroup(TyperGroup):
@@ -226,7 +230,6 @@ class LazyGroup(TyperGroup):
                         "Install provider-neutral coding-agent instructions.",
                     ),
                     ("tutorial explore", "Walk the full loop with included data."),
-                    ("overview", "Print the complete CLI reference."),
                 ]
             )
 
@@ -257,8 +260,8 @@ _original_get_group = typer.main.get_group
 def _patched_get_group(typer_app: typer.Typer, **kwargs: Any) -> TyperGroup:
     group = _original_get_group(typer_app, **kwargs)
     if isinstance(group, LazyGroup) and typer_app is app:
-        group._lazy_subcommands = _SUBCOMMANDS
-        group._command_categories = _COMMAND_CATEGORIES
+        group._lazy_subcommands = _subcommands()
+        group._command_categories = command_categories()
     return group
 
 
@@ -266,12 +269,17 @@ typer.main.get_group = _patched_get_group  # type: ignore[assignment]
 
 
 def _maybe_start_session(ctx: typer.Context) -> None:
-    """If ``QDO_SESSION`` is set, install a stdout tee and register a finalizer.
+    """Install session recording when both experimental env switches are set.
 
     The session records one JSONL step per CLI invocation into
     ``.qdo/sessions/<name>/``. The finalizer runs during context teardown so
     the step is recorded whether the command succeeds or fails.
     """
+    from querido._experimental import experimental_enabled
+
+    if not experimental_enabled():
+        return
+
     from querido.cli._session_runtime import SessionRecorder
     from querido.core.session import active_session_name, iter_steps
 

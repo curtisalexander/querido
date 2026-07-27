@@ -35,10 +35,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from querido.core.metadata import (
-    _record_metadata_history,
+    _template_to_metadata,
+    _write_managed_unlocked,
     metadata_path,
-    read_table_doc,
-    write_table_doc,
+    metadata_table_lock,
+    read_connection_doc,
+    show_metadata,
 )
 from querido.core.metadata_field import is_provenance
 from querido.core.quality import QualityResult
@@ -100,7 +102,9 @@ def _resolve_written_at() -> str:
 
 def _resolve_session() -> str | None:
     """Resolve the originating session name from ``$QDO_SESSION`` (or None)."""
-    return os.environ.get("QDO_SESSION", "").strip() or None
+    from querido.core.session import active_session_name
+
+    return active_session_name()
 
 
 def _provenance(
@@ -285,69 +289,59 @@ def apply_updates(
 
         {"written": [...], "skipped": [...], "path": "<path>"}
     """
-    from querido.core.metadata import init_metadata
-
     path = metadata_path(connection, table)
-    if not path.exists():
-        init_metadata(connector, connection, table)
+    with metadata_table_lock(connection, table):
+        if not path.exists():
+            from querido.core.template import get_template
 
-    meta = read_table_doc(path) or {}
-    author = _resolve_author()
-    written_at = _resolve_written_at()
-    session = _resolve_session()
+            scaffold = _template_to_metadata(get_template(connector, table), connection)
+            _write_managed_unlocked(connection, table, scaffold, command="metadata init")
 
-    cols_by_name: dict[str, dict] = {}
-    for c in meta.get("columns") or []:
-        n = c.get("name")
-        if isinstance(n, str):
-            cols_by_name[n] = c
+        meta = read_connection_doc(path, connection) or {}
+        author = _resolve_author()
+        written_at = _resolve_written_at()
+        session = _resolve_session()
 
-    written: list[dict] = []
-    skipped: list[dict] = []
+        cols_by_name: dict[str, dict] = {}
+        for c in meta.get("columns") or []:
+            n = c.get("name")
+            if isinstance(n, str):
+                cols_by_name[n] = c
 
-    for upd in updates:
-        target: dict | None
-        if upd.column is None:
-            target = meta
-        else:
-            target = cols_by_name.get(upd.column)
+        written: list[dict] = []
+        skipped: list[dict] = []
+
+        for upd in updates:
+            target = meta if upd.column is None else cols_by_name.get(upd.column)
             if target is None:
                 skipped.append(
                     {"column": upd.column, "field": upd.field, "reason": "column_not_found"}
                 )
                 continue
+            existing = target.get(upd.field)
+            if _is_human_field(existing) and not force:
+                skipped.append(
+                    {"column": upd.column, "field": upd.field, "reason": "human_authored"}
+                )
+                continue
+            target[upd.field] = _provenance(
+                upd.value,
+                source=source,
+                confidence=upd.confidence,
+                author=author,
+                written_at=written_at,
+                session=session,
+            )
+            written.append(
+                {
+                    "column": upd.column,
+                    "field": upd.field,
+                    "value": upd.value,
+                    "confidence": upd.confidence,
+                }
+            )
 
-        existing = target.get(upd.field)
-        if _is_human_field(existing) and not force:
-            skipped.append({"column": upd.column, "field": upd.field, "reason": "human_authored"})
-            continue
-
-        target[upd.field] = _provenance(
-            upd.value,
-            source=source,
-            confidence=upd.confidence,
-            author=author,
-            written_at=written_at,
-            session=session,
-        )
-        written.append(
-            {
-                "column": upd.column,
-                "field": upd.field,
-                "value": upd.value,
-                "confidence": upd.confidence,
-            }
-        )
-
-    before_text = path.read_text(encoding="utf-8")
-    write_table_doc(path, meta)
-    _record_metadata_history(
-        connection=connection,
-        table=table,
-        command=f"metadata write ({source})",
-        before_text=before_text,
-        after_path=path,
-    )
+        _write_managed_unlocked(connection, table, meta, command=f"metadata write ({source})")
     return {"written": written, "skipped": skipped, "path": str(path), "applied": True}
 
 
@@ -362,7 +356,7 @@ def preview_updates(
 ) -> dict:
     """Preview *updates* against the metadata YAML without writing anything."""
     path = metadata_path(connection, table)
-    meta: dict[str, Any] = (read_table_doc(path) if path.exists() else {}) or {}
+    meta: dict[str, Any] = show_metadata(connection, table) or {}
 
     cols_by_name: dict[str, dict] = {}
     for c in meta.get("columns") or []:

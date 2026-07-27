@@ -30,7 +30,7 @@ import shutil
 import tempfile
 import zipfile
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -93,6 +93,7 @@ def _read_manifest(root: Path) -> dict:
 _NEVER_IMPORT_TABLE_FIELDS = {
     "table",
     "connection",
+    "connection_identity",
     "schema_fingerprint",
     "schema_version",
     "columns",
@@ -284,6 +285,7 @@ def export_bundle(
                 continue
             out = dict(meta)
             out.pop("connection", None)
+            out.pop("connection_identity", None)
             out["schema_fingerprint"] = fingerprints.get(t)
             if redact:
                 _apply_redact(out)
@@ -458,7 +460,13 @@ def import_bundle(
         raise ValueError(f"Unknown merge strategy: {strategy}")
     maps = dict(maps or {})
 
-    from querido.core.metadata import metadata_path, show_metadata
+    from querido.core.metadata import (
+        _read_metadata_path,
+        _write_managed_unlocked,
+        metadata_path,
+        metadata_table_lock,
+        show_metadata,
+    )
 
     with _open_bundle(bundle_path) as root:
         manifest = _read_manifest(root)
@@ -494,30 +502,34 @@ def import_bundle(
             bundle_mtime = bundle_meta_path.stat().st_mtime
             bundle_meta = read_table_doc(bundle_meta_path) or {}
 
-            local_meta = show_metadata(target_connection, tgt) or {}
             local_path = metadata_path(target_connection, tgt)
-            local_mtime = local_path.stat().st_mtime if local_path.exists() else 0.0
-
             src_fp = entry.get("schema_fingerprint") or bundle_meta.get("schema_fingerprint")
             tgt_fp = target_fps.get(tgt)
             fp_status = _fingerprint_status(src_fp, tgt_fp)
+            lock = metadata_table_lock(target_connection, tgt) if apply else nullcontext()
+            with lock:
+                local_meta = show_metadata(target_connection, tgt) or {}
+                read_path = local_path if apply else _read_metadata_path(target_connection, tgt)
+                local_mtime = read_path.stat().st_mtime if read_path.exists() else 0.0
+                merged, field_actions = _merge_table_metadata(
+                    local=local_meta,
+                    incoming=bundle_meta,
+                    strategy=strategy,
+                    skip_unknown_columns=(fp_status == "drift"),
+                    local_mtime=local_mtime,
+                    incoming_mtime=bundle_mtime,
+                )
+                merged["connection"] = target_connection
+                merged["table"] = tgt
+                merged.pop("connection_identity", None)
+                merged.pop("schema_fingerprint", None)
+                merged.pop("schema_version", None)
 
-            merged, field_actions = _merge_table_metadata(
-                local=local_meta,
-                incoming=bundle_meta,
-                strategy=strategy,
-                skip_unknown_columns=(fp_status == "drift"),
-                local_mtime=local_mtime,
-                incoming_mtime=bundle_mtime,
-            )
-            merged["connection"] = target_connection
-            merged["table"] = tgt
-            merged.pop("schema_fingerprint", None)
-            merged.pop("schema_version", None)
-
-            wrote_any = any(a.get("action") == "write" for a in field_actions)
-            if apply and wrote_any:
-                write_table_doc(local_path, merged)
+                wrote_any = any(a.get("action") == "write" for a in field_actions)
+                if apply and wrote_any:
+                    _write_managed_unlocked(
+                        target_connection, tgt, merged, command="bundle import"
+                    )
 
             table_diffs.append(
                 {

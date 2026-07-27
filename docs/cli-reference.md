@@ -96,7 +96,6 @@ path leaves a specific gap.
 
 | Command | Purpose |
 |---------|---------|
-| `qdo pivot -c CONN -t TABLE -g COL -a "sum(col)"` | Aggregate with GROUP BY |
 | `qdo explain -c CONN --sql "SQL" [--analyze]` | Show query execution plan |
 | `qdo export -c CONN -t TABLE -o file.csv` | Export to file (csv/tsv/json/jsonl) |
 | `qdo export -c CONN --from SESSION:STEP -o file.csv` | Export using SQL from a recorded query step |
@@ -113,9 +112,18 @@ path leaves a specific gap.
 | `qdo template -c CONN -t TABLE` | Generate documentation template |
 | `qdo view-def -c CONN --view VIEW` | View SQL definition |
 
-### Automate And Share
+### Experimental: Sessions And Workflows
 
-`qdo workflow` is experimental. Its schema and behavior may change before 1.0.
+These commands are absent from the default CLI. Set `QDO_EXPERIMENTAL=1` to
+register them. Their command APIs, file schemas, and recovery behavior have no
+compatibility promise before 1.0. Ambient `QDO_SESSION` recording is also inert
+without this opt-in.
+
+```bash
+export QDO_EXPERIMENTAL=1
+qdo session list
+qdo workflow list
+```
 
 | Command | Purpose |
 |---------|---------|
@@ -125,7 +133,7 @@ path leaves a specific gap.
 | `qdo workflow run NAME key=value` | Execute a declarative workflow |
 | `qdo workflow lint NAME` | Lint a workflow before running it |
 | `qdo workflow from-session SESSION` | Draft a workflow from a recorded session |
-| `qdo session start [NAME] [--yes]` | Create a new session directory and print the `export QDO_SESSION` hint |
+| `qdo session start [NAME] [--yes]` | Create a session directory and print experimental activation hints |
 | `qdo session list` | List recorded sessions |
 | `qdo session note "TEXT" [-s SESSION]` | Attach a note to the most recent step in the current session |
 | `qdo session show NAME` | Review recorded steps in a session |
@@ -213,10 +221,13 @@ qdo profile -c mydb -t orders -f csv > profile.csv
 
 ## Session Step Reuse
 
-When `QDO_SESSION` is set, `query` steps are recorded and can be referenced later by `query` and `export`. Record the source step with `-f json` so `--from` has the canonical SQL to replay (rich-format steps are rejected):
+When both `QDO_EXPERIMENTAL=1` and `QDO_SESSION` are set, `query` steps are
+recorded and can be referenced later by `query` and `export`. Record the source
+step with `-f json` so `--from` has the canonical SQL to replay (rich-format
+steps are rejected):
 
 ```bash
-QDO_SESSION=scratch qdo -f json query -c mydb --sql "select * from orders where status = 'pending'"
+QDO_EXPERIMENTAL=1 QDO_SESSION=scratch qdo -f json query -c mydb --sql "select * from orders where status = 'pending'"
 qdo query  -c mydb --from scratch:1
 qdo export -c mydb --from scratch:last -o pending-orders.csv
 ```
@@ -268,6 +279,18 @@ qdo values -c mydb -t t -C col   # distinct values as JSON
 ```
 
 Priority: explicit `--format` flag > `QDO_FORMAT` env var > `rich` (default). Invalid `QDO_FORMAT` values are silently ignored (falls back to `rich`).
+
+## Experimental Environment Switches
+
+`QDO_EXPERIMENTAL=1` enables unstable behavior with no compatibility promise:
+
+- registers the `session` and `workflow` command groups;
+- allows `QDO_SESSION=<name>` to record ambient CLI activity;
+- allows `QDO_AUTO_CAPTURE=1` to make `context`, `profile`, `values`, and
+  `quality` behave as if `--write-metadata` was passed.
+
+Prefer explicit `--write-metadata` for normal use. `QDO_SESSION` and
+`QDO_AUTO_CAPTURE` are inert unless experimental mode is also enabled.
 
 ## Query Interruption
 

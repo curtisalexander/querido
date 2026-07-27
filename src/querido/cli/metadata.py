@@ -333,12 +333,13 @@ def suggest(
 ) -> None:
     """Propose metadata additions for a table as a diff from fresh scans.
 
-    Without ``--apply``, prints what would change.  With ``--apply``, writes
+    Without ``--apply``, prints what would change without creating metadata or
+    history files. With ``--apply``, writes
     the additions to ``.qdo/metadata/<connection>/<table>.yaml`` with
     provenance tags identical to ``--write-metadata``.
     """
     from querido.cli._pipeline import emit_json, table_command
-    from querido.core.metadata import init_metadata, metadata_path
+    from querido.core.metadata import metadata_path
     from querido.core.metadata_score import (
         apply_suggestions,
         build_suggestions,
@@ -346,11 +347,7 @@ def suggest(
     )
 
     with table_command(table=table, connection=connection, db_type=db_type) as ctx:
-        # Ensure a YAML exists so the diff has something to compare against.
         path = metadata_path(connection, ctx.table)
-        if not path.exists():
-            init_metadata(ctx.connector, connection, ctx.table)
-
         with ctx.spin(f"Scanning [bold]{ctx.table}[/bold] for suggestions"):
             updates = build_suggestions(ctx.connector, connection, ctx.table, force=force)
 

@@ -13,6 +13,11 @@ from querido.core.workflow import WORKFLOW_SCHEMA, load_examples
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _enable_experimental_workflows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
+
+
 def test_spec_emits_json_schema() -> None:
     result = runner.invoke(app, ["workflow", "spec"])
     assert result.exit_code == 0, result.stdout

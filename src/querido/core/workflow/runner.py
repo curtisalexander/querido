@@ -224,6 +224,9 @@ def _session_env(
     workflow_name: str, output_format: str | None = None
 ) -> tuple[dict[str, str], str]:
     env = os.environ.copy()
+    # Calling the unstable workflow runner is itself an explicit opt-in. Its
+    # child qdo processes need the same gate for nested workflows and recording.
+    env["QDO_EXPERIMENTAL"] = "1"
     # Children inherit depth + 1 so a workflow that runs ``qdo workflow run``
     # as a step can be refused once MAX_WORKFLOW_DEPTH is reached (M14).
     env["QDO_WORKFLOW_DEPTH"] = str(_current_depth(env) + 1)

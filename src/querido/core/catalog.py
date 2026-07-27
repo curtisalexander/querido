@@ -84,49 +84,9 @@ def get_catalog_cached(
 
     cache = MetadataCache()
     try:
-        if not cache.is_fresh(connection_name, ttl_seconds):
-            return None
-
-        cached_tables = cache.get_cached_tables(connection_name)
-        if cached_tables is None:
-            return None
-
-        if tables_only:
-            tables = [
-                {
-                    "name": t.get("name", ""),
-                    "type": t.get("type", ""),
-                    "row_count": None,
-                    "columns": None,
-                }
-                for t in cached_tables
-            ]
-            return {"tables": tables, "table_count": len(tables)}
-
-        # Build full catalog from cache (columns but no row counts)
-        tables = []
-        for t in cached_tables:
-            cached_cols = cache.get_cached_columns(connection_name, t.get("name", ""))
-            columns = None
-            if cached_cols is not None:
-                columns = [
-                    {
-                        "name": c.get("column_name", ""),
-                        "type": c.get("column_type", ""),
-                        "nullable": bool(c.get("nullable", False)),
-                        "comment": c.get("comment") or "",
-                    }
-                    for c in cached_cols
-                ]
-            tables.append(
-                {
-                    "name": t.get("name", ""),
-                    "type": t.get("type", ""),
-                    "row_count": None,  # cache doesn't store row counts
-                    "columns": columns,
-                }
-            )
-        return {"tables": tables, "table_count": len(tables)}
+        return cache.get_catalog_snapshot(
+            connection_name, tables_only=tables_only, ttl_seconds=ttl_seconds
+        )
     finally:
         cache.close()
 

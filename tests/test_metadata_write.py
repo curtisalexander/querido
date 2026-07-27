@@ -12,6 +12,7 @@ import yaml
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.core.metadata import metadata_path
 from querido.core.metadata_write import (
     FieldUpdate,
     _is_human_field,
@@ -208,7 +209,7 @@ def test_profile_write_metadata_creates_yaml_with_provenance(tmp_path: Path, mon
     )
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     assert meta_file.exists()
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
@@ -236,13 +237,14 @@ def test_provenance_stores_iso_written_at_and_separate_session(tmp_path: Path, m
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("QDO_AUTHOR", "testbot")
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
     monkeypatch.setenv("QDO_SESSION", "my-investigation")
     db = _make_db_with_temporal(tmp_path)
 
     result = runner.invoke(app, ["profile", "-c", db, "-t", "orders", "--write-metadata"])
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
     temporal = cols["created_at"]["temporal"]
@@ -261,7 +263,7 @@ def test_provenance_omits_session_when_unset(tmp_path: Path, monkeypatch):
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["profile", "-c", db, "-t", "orders", "--write-metadata"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
     assert "session" not in cols["created_at"]["temporal"]
@@ -272,7 +274,7 @@ def test_profile_write_metadata_is_idempotent(tmp_path: Path, monkeypatch):
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["profile", "-c", db, "-t", "orders", "--write-metadata"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     first = meta_file.read_text()
     # YAML ordering is stable — re-running should produce the same result
     runner.invoke(app, ["profile", "-c", db, "-t", "orders", "--write-metadata"])
@@ -311,7 +313,7 @@ def test_values_write_metadata_writes_valid_values(tmp_path: Path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
     assert cols["status"]["valid_values"]["value"] == ["active", "pending"]
@@ -341,7 +343,7 @@ def test_quality_write_metadata_writes_likely_sparse(tmp_path: Path, monkeypatch
     )
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "t.yaml"
+    meta_file = metadata_path(str(db), "t")
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
     assert cols["notes"]["likely_sparse"]["value"] is True
@@ -362,7 +364,7 @@ def test_context_write_metadata_writes_valid_values_with_provenance(tmp_path: Pa
     result = runner.invoke(app, ["context", "-c", db, "-t", "orders", "--write-metadata"])
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     assert meta_file.exists()
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
@@ -382,7 +384,7 @@ def test_context_write_metadata_preserves_human_field(tmp_path: Path, monkeypatc
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     meta = yaml.safe_load(meta_file.read_text())
     for col in meta["columns"]:
         if col["name"] == "status":
@@ -405,7 +407,7 @@ def test_context_write_metadata_undo_reverts_write(tmp_path: Path, monkeypatch):
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     scaffold = yaml.safe_load(meta_file.read_text())
 
     runner.invoke(app, ["context", "-c", db, "-t", "orders", "--write-metadata"])
@@ -426,13 +428,14 @@ def test_context_write_metadata_undo_reverts_write(tmp_path: Path, monkeypatch):
 
 def test_auto_capture_env_triggers_context_write(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
     monkeypatch.setenv("QDO_AUTO_CAPTURE", "1")
     db = _make_db_with_temporal(tmp_path)
 
     result = runner.invoke(app, ["context", "-c", db, "-t", "orders"])
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     assert meta_file.exists()
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
@@ -441,13 +444,14 @@ def test_auto_capture_env_triggers_context_write(tmp_path: Path, monkeypatch):
 
 def test_auto_capture_env_triggers_values_write(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
     monkeypatch.setenv("QDO_AUTO_CAPTURE", "true")
     db = _make_db_with_temporal(tmp_path)
 
     result = runner.invoke(app, ["values", "-c", db, "-t", "orders", "-C", "status"])
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     assert meta_file.exists()
     meta = yaml.safe_load(meta_file.read_text())
     cols = {c["name"]: c for c in meta["columns"]}
@@ -462,8 +466,19 @@ def test_no_auto_capture_env_does_not_write(tmp_path: Path, monkeypatch):
     result = runner.invoke(app, ["context", "-c", db, "-t", "orders"])
     assert result.exit_code == 0, result.output
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     assert not meta_file.exists()
+
+
+def test_auto_capture_env_is_inert_without_experimental_mode(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("QDO_EXPERIMENTAL", raising=False)
+    monkeypatch.setenv("QDO_AUTO_CAPTURE", "1")
+    db = _make_db_with_temporal(tmp_path)
+
+    result = runner.invoke(app, ["context", "-c", db, "-t", "orders"])
+    assert result.exit_code == 0, result.output
+    assert not metadata_path(db, "orders").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -477,7 +492,7 @@ def test_write_metadata_preserves_human_fields(tmp_path: Path, monkeypatch):
 
     # First init metadata and hand-author valid_values on `status`
     runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     meta = yaml.safe_load(meta_file.read_text())
     for col in meta["columns"]:
         if col["name"] == "status":
@@ -576,19 +591,19 @@ def test_apply_updates_skips_unknown_column(tmp_path: Path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("argv", "meta_relpath"),
+    ("argv", "table"),
     [
         (
             ["profile", "-t", "orders", "--write-metadata", "--plan"],
-            Path(".qdo/metadata/shop/orders.yaml"),
+            "orders",
         ),
         (
             ["values", "-t", "orders", "-C", "status", "--write-metadata", "--plan"],
-            Path(".qdo/metadata/shop/orders.yaml"),
+            "orders",
         ),
         (
             ["quality", "-t", "t", "--write-metadata", "--plan"],
-            Path(".qdo/metadata/shop/t.yaml"),
+            "t",
         ),
     ],
 )
@@ -596,7 +611,7 @@ def test_metadata_write_plan_previews_without_writing(
     tmp_path: Path,
     monkeypatch,
     argv: list[str],
-    meta_relpath: Path,
+    table: str,
 ):
     monkeypatch.chdir(tmp_path)
     db = _make_db_with_temporal(tmp_path)
@@ -619,7 +634,7 @@ def test_metadata_write_plan_previews_without_writing(
     payload = json.loads(result.output)["data"]
     summary = payload["metadata_write"]
     assert summary["applied"] is False
-    assert not (tmp_path / meta_relpath).exists()
+    assert not metadata_path(db, table).exists()
 
 
 def test_metadata_undo_init_deletes_file(tmp_path: Path, monkeypatch):
@@ -627,7 +642,7 @@ def test_metadata_undo_init_deletes_file(tmp_path: Path, monkeypatch):
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     assert meta_file.exists()
 
     result = runner.invoke(app, ["metadata", "undo", "-c", db, "-t", "orders"])
@@ -640,7 +655,7 @@ def test_metadata_undo_dry_run_does_not_modify_file(tmp_path: Path, monkeypatch)
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     before = meta_file.read_text()
 
     result = runner.invoke(
@@ -658,7 +673,7 @@ def test_metadata_undo_restores_previous_snapshot_after_write_metadata(
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     scaffold = yaml.safe_load(meta_file.read_text())
 
     runner.invoke(
@@ -685,7 +700,7 @@ def test_metadata_undo_steps_two_reverts_init_and_write(tmp_path: Path, monkeypa
         ["values", "-c", db, "-t", "orders", "-C", "status", "--write-metadata"],
     )
 
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     assert meta_file.exists()
     result = runner.invoke(app, ["metadata", "undo", "-c", db, "-t", "orders", "--steps", "2"])
     assert result.exit_code == 0, result.output
@@ -697,7 +712,7 @@ def test_metadata_undo_refresh_restores_prior_machine_fields(tmp_path: Path, mon
     db = _make_db_with_temporal(tmp_path)
 
     runner.invoke(app, ["metadata", "init", "-c", db, "-t", "orders"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "shop" / "orders.yaml"
+    meta_file = metadata_path(db, "orders")
     before = yaml.safe_load(meta_file.read_text())
     assert before["row_count"] == 3
 

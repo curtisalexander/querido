@@ -294,6 +294,55 @@ def test_import_into_fresh_connection_writes_metadata(
     assert imported["table_description"] == "exported desc"
 
 
+def test_applied_bundle_import_records_history_and_can_be_undone(
+    sqlite_path: str, tmp_path: Path, monkeypatch, make_sqlite_db
+):
+    monkeypatch.chdir(tmp_path)
+    _seed_metadata(sqlite_path, "users", table_description="from bundle")
+    bundle = tmp_path / "src.qdobundle"
+    export_bundle(sqlite_path, ["users"], bundle, include_column_sets=False)
+
+    target = make_sqlite_db(str(tmp_path / "target.db"))
+    target_path = _seed_metadata(target, "users", table_description="before import")
+    before = yaml.safe_load(target_path.read_text())
+    report = import_bundle(bundle, target, strategy="theirs", apply=True)
+    assert report["tables"][0]["applied"] is True
+    assert yaml.safe_load(target_path.read_text())["table_description"] == "from bundle"
+
+    from querido.core.metadata import metadata_history_dir, undo_metadata
+
+    history = metadata_history_dir(target, "users") / "history.jsonl"
+    records = [yaml.safe_load(line) for line in history.read_text().splitlines()]
+    assert records[-1]["command"] == "bundle import"
+
+    undo_metadata(target, "users")
+    assert yaml.safe_load(target_path.read_text()) == before
+
+
+def test_direct_source_bundle_imports_cleanly_into_named_target(
+    sqlite_path: str, tmp_path: Path, monkeypatch, make_sqlite_db
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _seed_metadata(sqlite_path, "users", table_description="from direct source")
+    bundle = tmp_path / "src.qdobundle"
+    export_bundle(sqlite_path, ["users"], bundle, include_column_sets=False)
+    exported = yaml.safe_load((bundle / "metadata" / "users.yaml").read_text())
+    assert "connection_identity" not in exported
+
+    target_db = make_sqlite_db(str(tmp_path / "target.db"))
+    _setup_named_conn(tmp_path, monkeypatch, "target", target_db)
+    report = import_bundle(bundle, "target", strategy="theirs", apply=True)
+    assert report["tables"][0]["applied"] is True
+
+    from querido.core.metadata import show_metadata
+
+    imported = show_metadata("target", "users")
+    assert imported is not None
+    assert imported["connection"] == "target"
+    assert imported["table_description"] == "from direct source"
+    assert "connection_identity" not in imported
+
+
 def test_import_refuses_newer_format_version(
     sqlite_path: str, tmp_path: Path, monkeypatch, make_sqlite_db
 ):

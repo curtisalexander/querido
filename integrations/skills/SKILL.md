@@ -21,7 +21,7 @@ learned, answer the question, then share the result.
 ```bash
 qdo -f json catalog -c <connection>                                  # 1. discover candidate tables
 qdo -f json context -c <connection> -t <table>                        # 2. understand one table deeply
-qdo -f json values -c <connection> -t <table> -C <column> --write-metadata  # 3. capture one verified enum-like fact
+qdo -f json values -c <connection> -t <table> -C <column> --write-metadata  # 3. capture observed enum-like values
 qdo -f json metadata show -c <connection> -t <table>                  #    read full shared business knowledge when needed
 qdo metadata init -c <connection> -t <table>                          #    or scaffold broader metadata if none exists
 qdo metadata suggest -c <connection> -t <table> --apply               #    and enrich it from deterministic scans
@@ -84,7 +84,6 @@ Use these only when the promoted workflow leaves a specific unanswered question:
 - `qdo quality` for anomaly-oriented review.
 - `qdo values` for enumerating low-cardinality columns and writing `valid_values`.
 - `qdo dist` for histograms or categorical distributions.
-- `qdo pivot` for quick aggregations without writing SQL.
 - `qdo diff` for schema comparison.
 
 **`context` vs `profile` vs `quality`.**
@@ -95,11 +94,12 @@ Use these only when the promoted workflow leaves a specific unanswered question:
 **`values --write-metadata` closes the compounding loop.** It enumerates a
 column's distinct values *and* writes them into the metadata YAML as
 `valid_values`. Next time `qdo context`/`qdo quality` runs, those values
-surface automatically and `quality` will flag any row that violates the enum.
+surface automatically. Captured values are observations (confidence 0.8), so
+`quality` flags violations only after a human approves them or confidence is 1.0.
 This is the single highest-leverage move for sharpening an agent's
 understanding of a table. The write is intentionally limited to complete
 string sets with 1–19 distinct values; truncated, non-string, empty, or
-20+-value results do not become inferred constraints.
+20+-value results are not captured.
 
 ## context — everything about a table in one call
 
@@ -207,7 +207,7 @@ JSON output shape (trimmed):
 - The user asked about *health*, *issues*, *bad data*, *nulls*, *duplicates*, or *enum violations* — reach for `quality` first. Gate only on declared violations in `status` / `issues`; use `signals` as descriptive context.
 - The user asked *what values does this column take?* — use `qdo -f json values -c <conn> -t <table> -C <col>`. Counts are in the output by default; add `--sort frequency` to order by count descending. There is no `--counts` flag.
 - The user asked *what's in this table?* — use `context`.
-- You want `quality` to auto-catch enum violations on later runs: run `values --write-metadata` (or `metadata suggest --apply`) first. `quality` then checks every row against the stored `valid_values` and populates `invalid_count`. This is the core of the compounding loop for data-quality work.
+- You want `quality` to catch enum violations on later runs: record values, then approve `valid_values` as a plain human-authored list (or confidence 1.0). Lower-confidence output from `values --write-metadata` or `metadata suggest --apply` remains informational and does not populate `invalid_count`.
 
 ## JSON output for programmatic use
 
@@ -236,7 +236,7 @@ compatibility treatment. Human-readable `message` wording does not.
 
 ## Metadata workflow
 
-Metadata files live at `.qdo/metadata/<connection>/<table>.yaml` and contain both machine-populated statistics and human-written business context. Their purpose is to give agents verified filter values, nullability, meaning, ownership, and caveats that schema or samples alone cannot provide; comparative impact remains an evaluation question.
+Metadata files live at `.qdo/metadata/<connection>/<table>.yaml` and contain both machine-populated observations and human-written business context. Their purpose is to give agents candidate filter values, nullability, meaning, ownership, and caveats that schema or samples alone cannot provide; comparative impact remains an evaluation question.
 
 ### Create and enrich metadata
 
@@ -379,25 +379,26 @@ Behavior an agent needs to know so it doesn't write broken SQL or pick the wrong
 - **Table names are case-insensitive** — qdo normalizes them internally; use whatever case feels natural.
 - **Parquet files** — pass the file path directly as the connection: `-c ./data.parquet`. No separate config step needed.
 - **Snowflake** — requires a named connection set up via `qdo config add`. Use `qdo snowflake` for semantic view DDL generation and lineage.
-- **pivot aggregations** — the `-a` argument is a SQL aggregate expression: `"count(*)"`, `"avg(price)"`, `"sum(revenue)"`. Quote it to prevent shell interpretation.
 - **Wide tables auto-engage quick mode at 50+ columns** — only null counts + distinct counts are computed. Use `--classify` for a category breakdown, `--column-set` to reuse a saved selection, `--no-quick` to force full stats. If exploring interactively, `qdo explore` opens quick triage first when you press `p` on a wide table.
 - **Metadata merge preserves human fields** — scans that `--write-metadata` never overwrite fields stored with `confidence: 1.0`. Pass `--force` only when the human value is actually stale.
 
 Operator gotchas — setup / environment behavior, not needed for day-to-day query work:
 
-- **Metadata location** — files go to `.qdo/metadata/<connection-dir>/<table>.yaml` relative to the working directory. For `-c mydb` (named) the dir is the connection name; for `-c ./data.duckdb` (file path) the dir is the file *stem*. Override the root with `QDO_METADATA_DIR`.
+- **Metadata location** — files go to `.qdo/metadata/<connection-dir>/<table>.yaml` relative to the working directory. For `-c mydb` (named), the directory is the connection name. Direct file paths use a readable `path-<stem>-<hash>` directory so same-named databases cannot share metadata accidentally. Override the root with `QDO_METADATA_DIR`.
 - **Metadata portability** — a local YAML's `connection:` field stores whatever was passed to `-c` (possibly an absolute path). Don't rely on it across machines. The portability boundary is `qdo bundle export`: bundles match tables by a `schema_fingerprint` (hash of columns+types) and import cleanly regardless of local paths.
 - **`metadata refresh` vs `init`** — `init` creates a new file and errors if one exists; `refresh` updates machine fields on an existing file. Use `init --force` to overwrite.
 - **Wide-table threshold is configurable** — `export QDO_QUICK_THRESHOLD=100` raises the bar for auto-engaging quick mode. Set to 0 to always engage; very large to always skip.
-- **Auto-capture is opt-in** — `export QDO_AUTO_CAPTURE=1` makes `context`/`profile`/`values`/`quality` behave as if `--write-metadata` was passed, persisting deterministic facts after every scan. Off by default so agents and CI never get surprise writes; human fields (`confidence: 1.0`) are still preserved and writes remain reversible via `qdo metadata undo`.
-
 ## Workflows — author, run, share
 
-**Experimental:** workflow schema and behavior may change before qdo 1.0.
+**Operator opt-in only:** workflow and session commands are absent unless the
+operator sets `QDO_EXPERIMENTAL=1`. Their command APIs, schemas, and recovery
+behavior have no compatibility promise before qdo 1.0. Do not enable this mode
+on the user's behalf.
 
 A **workflow** is a YAML file that composes `qdo` commands into a parameterized, repeatable investigation (think: "run catalog → context → quality against this table, expose a few fields"). Use workflows when the same 3+ step pattern repeats against different tables or connections.
 
 ```bash
+export QDO_EXPERIMENTAL=1
 qdo workflow list                   # bundled + user + project workflows
 qdo workflow spec                   # JSON Schema (authoritative contract)
 qdo workflow spec --examples        # bundled example YAMLs
@@ -411,9 +412,9 @@ qdo workflow run <name> key=value key=value
 **Authoring loop** (investigate interactively, then codify):
 
 ```bash
-QDO_SESSION=scratch qdo catalog -c mydb
-QDO_SESSION=scratch qdo context -c mydb -t orders
-QDO_SESSION=scratch qdo quality -c mydb -t orders
+QDO_EXPERIMENTAL=1 QDO_SESSION=scratch qdo catalog -c mydb
+QDO_EXPERIMENTAL=1 QDO_SESSION=scratch qdo context -c mydb -t orders
+QDO_EXPERIMENTAL=1 QDO_SESSION=scratch qdo quality -c mydb -t orders
 qdo workflow from-session scratch --name orders-summary \
   -o .qdo/workflows/orders-summary.yaml
 qdo workflow lint .qdo/workflows/orders-summary.yaml

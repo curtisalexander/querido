@@ -492,7 +492,7 @@ qdo profile -c ./ecommerce.duckdb -t event_log --column-set analysis --top 10
 | Run a query | `qdo query -c <conn> --sql "..."` |
 | Validate a result | `qdo assert -c <conn> --sql "..." --expect N` |
 | Check data quality | `qdo quality -c <conn> -t <table>` |
-| Aggregate without SQL | `qdo pivot -c <conn> -t <table> -g <col> -a "sum(<col>)"` |
+| Aggregate values | `qdo query -c <conn> --sql "select ..., sum(...) from ... group by ..."` |
 | Metadata completeness | `qdo metadata list -c <conn>` |
 | Classify wide table columns | `qdo profile -c <conn> -t <table> --classify` |
 | Save column selection | `qdo config column-set save -c <conn> -t <table> -n <name> --columns "..."` |

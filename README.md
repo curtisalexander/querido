@@ -22,9 +22,10 @@ catalog     context       metadata    query     report / bundle
                             └── feeds future context and quality ──┘
 ```
 
-A `values --write-metadata` run can record the actual values in an undocumented
-status column. The next `context` shows those values, the next `quality` checks
-them, and a `bundle` can carry that knowledge to another project. The files are
+A `values --write-metadata` run can record the observed values in an undocumented
+status column. The next `context` shows those values; `quality` treats them as
+informational until a human approves them (or confidence reaches 1.0). A `bundle`
+can carry that knowledge to another project. The files are
 plain YAML; every automated write is deterministic, provenance-tracked, and
 reversible. No LLM runs inside qdo—the agent brings the brain; qdo brings the
 memory and the map.
@@ -70,7 +71,7 @@ qdo context -c ./data.db -t orders
 # 3. Capture one concrete fact
 qdo values -c ./data.db -t orders -C status --write-metadata
 
-# 4. See that fact used, now and later
+# 4. See that observation used, now and later
 qdo quality -c ./data.db -t orders
 qdo context -c ./data.db -t orders
 
@@ -102,10 +103,10 @@ The supported core is deliberately small:
 | Share portable knowledge | `qdo bundle` |
 
 When the core does not answer the question, drill down with `preview`,
-`profile`, `values`, `dist`, `freshness`, `joins`, `diff`, `pivot`, `explain`,
-or `export`. Snowflake-specific commands, the TUI, sessions, SQL generation,
-and experimental YAML workflows remain available without crowding the first
-path.
+`profile`, `values`, `dist`, `freshness`, `joins`, `diff`, `explain`, or
+`export`. Snowflake-specific commands, the TUI, and SQL generation remain
+available without crowding the first path. Sessions and YAML workflows ship as
+unstable code but enter the CLI only with `QDO_EXPERIMENTAL=1`.
 
 Run `qdo --help` for the grouped map, `qdo <command> --help` for exact options,
 or read the complete [CLI reference](./docs/cli-reference.md).
@@ -144,7 +145,7 @@ optional [Continue rule](./integrations/continue/qdo.md).
 
 - **Learn interactively:** `qdo tutorial explore` or `qdo tutorial agent`
 - **Configure named connections:** [CLI reference — Connection setup](./docs/cli-reference.md#connection-setup)
-- **Understand output, sampling, sessions, and exit codes:** [CLI reference](./docs/cli-reference.md)
+- **Understand output, sampling, experimental sessions, and exit codes:** [CLI reference](./docs/cli-reference.md)
 - **See generated artifacts:** [examples](./docs/examples/README.md)
 - **Automate a repeated investigation:** [workflow authoring](./integrations/skills/WORKFLOW_AUTHORING.md) (experimental)
 - **Understand the implementation:** [architecture](./ARCHITECTURE.md)
@@ -155,3 +156,7 @@ qdo stores sessions as JSONL, metadata as YAML, bundles as directories or ZIP
 archives containing metadata and optional column sets, and workflows as YAML.
 Bundles never contain sessions or workflows. There is no daemon or hosted
 dependency: the knowledge stays portable, diffable, and yours.
+
+Session and workflow CLI routes are experimental and have no compatibility
+promise before 1.0. Enable them explicitly with `QDO_EXPERIMENTAL=1`; ambient
+`QDO_SESSION` recording is inert otherwise.

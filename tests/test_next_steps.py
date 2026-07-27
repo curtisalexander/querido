@@ -253,11 +253,6 @@ _ENVELOPE_CASES: list[tuple[str, list[str], str]] = [
         "assert",
     ),
     ("explain", ["explain", "--sql", "select * from users"], "explain"),
-    (
-        "pivot",
-        ["pivot", "-t", "users", "-g", "age", "-a", "count(id)"],
-        "pivot",
-    ),
     ("template", ["template", "-t", "users"], "template"),
     # sql-generation subcommands wrap their rendered SQL in the envelope
     # under -f json so agents can parse data.sql directly.
@@ -393,9 +388,10 @@ _MULTIWORD_COMMAND_CASES: list[tuple[list[str], str]] = [
 
 @pytest.mark.parametrize(("argv", "expected_command"), _MULTIWORD_COMMAND_CASES)
 def test_envelope_command_matches_argv_for_multiword_commands(
-    argv: list[str], expected_command: str
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], expected_command: str
 ) -> None:
     """Nested commands emit ``command`` as a space-joined argv prefix."""
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
     r = runner.invoke(app, ["-f", "json", *argv])
     assert r.exit_code == 0, r.output
     payload = json.loads(r.output)
@@ -633,20 +629,6 @@ def test_for_explain_sqlite_does_not_suggest_analyze() -> None:
     result = {"sql": "select * from users", "dialect": "sqlite", "analyzed": False}
     steps = ns.for_explain(result, connection="c")
     assert not any("--analyze" in s["cmd"] for s in steps)
-
-
-def test_for_pivot_empty_suggests_preview_for_sanity_check() -> None:
-    steps = ns.for_pivot({"rows": [], "sql": "select ..."}, connection="c", table="orders")
-    assert len(steps) == 1
-    assert "qdo preview" in steps[0]["cmd"]
-
-
-def test_for_pivot_with_rows_suggests_iterate_and_context() -> None:
-    result = {"rows": [{"region": "east", "sum_amount": 100}], "sql": "select ..."}
-    steps = ns.for_pivot(result, connection="c", table="orders")
-    cmds = [s["cmd"] for s in steps]
-    assert any("qdo query" in c for c in cmds)
-    assert any("qdo context" in c for c in cmds)
 
 
 def test_for_view_def_points_at_inspect_and_preview() -> None:

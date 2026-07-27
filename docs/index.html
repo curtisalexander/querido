@@ -447,7 +447,7 @@
           <article class="loop-card">
             <span class="tag">Reuse</span>
             <h3>Make facts active</h3>
-            <p>Later <code>context</code> calls surface the values automatically. <code>quality</code> checks rows against the stored constraint.</p>
+            <p>Later <code>context</code> calls surface the values automatically. <code>quality</code> treats inferred values as observations until a human approves them as a constraint.</p>
           </article>
           <article class="loop-card">
             <span class="tag">Hand off</span>
@@ -596,7 +596,7 @@ will inherit.</code></pre>
 
         <div class="artifact-list" aria-label="Durable file contracts">
           <div class="artifact"><span class="artifact-type">Metadata</span><strong>Remember facts</strong><span>Versioned YAML under <code>.qdo/metadata/</code>; merged into later scans and quality checks.</span></div>
-          <div class="artifact"><span class="artifact-type">Sessions</span><strong>Record investigations</strong><span>Append-only JSONL plus captured stdout under <code>.qdo/sessions/</code>; useful for review, replay, and SQL reuse.</span></div>
+          <div class="artifact"><span class="artifact-type">Sessions · experimental</span><strong>Record investigations</strong><span>Opt-in append-only JSONL plus captured stdout under <code>.qdo/sessions/</code>; useful for review, replay, and SQL reuse.</span></div>
           <div class="artifact"><span class="artifact-type">Bundles</span><strong>Share knowledge</strong><span>Directories or ZIP archives containing metadata and optional column sets—never data, sessions, or workflows.</span></div>
           <div class="artifact"><span class="artifact-type">Workflows</span><strong>Repeat procedures</strong><span>Strict YAML that orchestrates public qdo commands as subprocesses. Experimental until real projects stabilize the contract.</span></div>
           <div class="artifact"><span class="artifact-type">Config</span><strong>Name connections</strong><span>Versioned TOML in the platform config directory; SQLite files can be used directly without setup.</span></div>
@@ -619,7 +619,7 @@ will inherit.</code></pre>
           <article class="map-card"><h3><code>config.py</code> / <code>cache.py</code></h3><p>Versioned connection, column-set, and local-cache persistence. This infrastructure does not own exploration policy or presentation.</p></article>
         </div>
         <div class="boundary">
-          <div><h3>Supported outside the package</h3><p>Stable core command names and documented options; JSON success envelopes; documented or contract-tested error codes and recovery records; versioned metadata, config, bundle, and session formats; <code>querido.__version__</code>.</p></div>
+          <div><h3>Supported outside the package</h3><p>Stable core command names and documented options; JSON success envelopes; documented or contract-tested error codes and recovery records; versioned metadata, config, and bundle formats; <code>querido.__version__</code>. Experimental session and workflow contracts have no compatibility promise.</p></div>
           <div class="divider" aria-hidden="true">│</div>
           <div><h3>Free to evolve internally</h3><p>Importable core functions, connector implementations, renderer registries, module names, and signatures. If embedding demand appears, the intended answer is a small explicit <code>querido.api</code> facade.</p></div>
         </div>
@@ -638,8 +638,8 @@ will inherit.</code></pre>
           <article class="next-card"><h3>Need a join path?</h3><p>Discover likely keys, then validate their cardinality before trusting the join.</p><code>qdo joins</code></article>
           <article class="next-card"><h3>Need a human hand-off?</h3><p>Create a single-file HTML summary of a table or recorded session.</p><code>qdo report table</code></article>
           <article class="next-card"><h3>Need a team hand-off?</h3><p>Export portable metadata and column sets; inspect or diff before importing.</p><code>qdo bundle export</code></article>
-          <article class="next-card"><h3>Need to resume work?</h3><p>Record the public CLI trail and its structured results without running a daemon.</p><code>QDO_SESSION=name</code></article>
-          <article class="next-card"><h3>Repeating 3+ steps?</h3><p>Only then consider a strict declarative workflow. The feature remains experimental.</p><code>qdo workflow run NAME</code></article>
+          <article class="next-card"><h3>Need to test session recording?</h3><p>Explicitly opt into the unstable CLI trail and its structured results.</p><code>QDO_EXPERIMENTAL=1 QDO_SESSION=name</code></article>
+          <article class="next-card"><h3>Testing repeated procedures?</h3><p>Explicitly opt into the unstable declarative workflow surface.</p><code>QDO_EXPERIMENTAL=1 qdo workflow run NAME</code></article>
           <article class="next-card"><h3>Need backend depth?</h3><p>Add DuckDB/Parquet, Snowflake, or the Textual TUI without burdening the base install.</p><code>querido[duckdb] · querido[snowflake] · querido[tui]</code></article>
         </div>
       </div>
@@ -667,7 +667,7 @@ will inherit.</code></pre>
               <li>Names requiring SQL quoting—spaces, hyphens, dollar signs, or Unicode—are intentionally unsupported; alias them in a view.</li>
               <li>The machine success envelope and structured error object are different contracts.</li>
               <li>Bundles transfer knowledge, not rows or database backups.</li>
-              <li>Workflows are available but experimental.</li>
+              <li>Sessions and workflows require <code>QDO_EXPERIMENTAL=1</code> and carry no compatibility promise.</li>
               <li>The comparative “qdo beats notes” benchmark is planned, not completed.</li>
             </ul>
           </article>

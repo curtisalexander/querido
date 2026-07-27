@@ -26,7 +26,8 @@ def test_overview_contains_expected_content() -> None:
     assert "--show-sql" in result.output
 
 
-def test_overview_json_uses_structured_envelope() -> None:
+def test_overview_json_uses_structured_envelope(monkeypatch) -> None:
+    monkeypatch.delenv("QDO_EXPERIMENTAL", raising=False)
     result = runner.invoke(app, ["-f", "json", "overview"])
     assert result.exit_code == 0
     payload = json.loads(result.output)
@@ -40,3 +41,5 @@ def test_overview_json_uses_structured_envelope() -> None:
     )
     assert "json" in format_option["values"]
     assert "agent" not in format_option["values"]
+    assert payload["data"]["experimental"]["enabled"] is False
+    assert all("output_shape" not in command for command in payload["data"]["commands"])

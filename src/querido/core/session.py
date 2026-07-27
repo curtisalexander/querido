@@ -1,9 +1,9 @@
 """Session MVP — append-only step log for agent workflows.
 
-When ``QDO_SESSION=<name>`` is set, every ``qdo`` invocation appends a JSONL
-record to ``.qdo/sessions/<name>/steps.jsonl`` with timestamp, command,
-args, duration, exit code, row count, and the path to a saved copy of the
-step's stdout (``.qdo/sessions/<name>/step_<n>/stdout``).
+When ``QDO_EXPERIMENTAL=1`` and ``QDO_SESSION=<name>`` are set, every ``qdo``
+invocation appends a JSONL record to ``.qdo/sessions/<name>/steps.jsonl`` with
+timestamp, command, args, duration, exit code, row count, and the path to a
+saved copy of the step's stdout (``.qdo/sessions/<name>/step_<n>/stdout``).
 
 No daemon, no DB, no server — everything is plain files in the cwd.
 """
@@ -423,6 +423,10 @@ def _select_step(steps: list[dict], step_token: str) -> dict | None:
 
 
 def active_session_name() -> str | None:
-    """Return the session name from ``QDO_SESSION`` or None."""
+    """Return the session name when experimental mode and recording are enabled."""
+    from querido._experimental import experimental_enabled
+
+    if not experimental_enabled():
+        return None
     name = os.environ.get("QDO_SESSION", "").strip()
     return name or None

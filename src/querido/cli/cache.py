@@ -35,7 +35,7 @@ def sync(
         if cache_ttl > 0:
             check_cache = MetadataCache()
             try:
-                if check_cache.is_fresh(connection, ttl_seconds=cache_ttl):
+                if check_cache.are_columns_fresh(connection, ttl_seconds=cache_ttl):
                     console.print(
                         f"[dim]Cache for '{connection}' is still fresh "
                         f"(TTL {cache_ttl}s). Use --cache-ttl 0 to force re-sync.[/dim]"

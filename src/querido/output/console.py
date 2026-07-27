@@ -860,33 +860,6 @@ def print_assert_check(
     console.print(f"  actual={result['actual']}  expected {op_sym} {result['expected']}")
 
 
-def print_pivot(
-    result: dict,
-    console: Console | None = None,
-) -> None:
-    """Print pivot / aggregation results as a Rich table."""
-    from rich.console import Console
-    from rich.table import Table
-
-    if console is None:
-        console = Console()
-
-    rows = result["rows"]
-    if not rows:
-        console.print("[dim]Pivot returned no rows.[/dim]")
-        return
-
-    grid = Table(title="Pivot Results")
-    for header in result["headers"]:
-        grid.add_column(header, style="cyan")
-
-    for row in rows:
-        grid.add_row(*(str(v) if v is not None else "" for v in row.values()))
-
-    console.print(grid)
-    console.print(f"\n  [bold]{result['row_count']}[/bold] group(s)")
-
-
 def print_values(
     result: dict,
     console: Console | None = None,
@@ -1594,7 +1567,6 @@ REGISTRY: dict[str, object] = {
     "joins": print_joins,
     "quality": print_quality,
     "assert_check": print_assert_check,
-    "pivot": print_pivot,
     "values": print_values,
     "catalog": print_catalog,
     "catalog_functions": print_catalog_functions,

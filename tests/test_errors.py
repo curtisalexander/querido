@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.core.metadata import metadata_path
 
 runner = CliRunner()
 
@@ -184,7 +185,10 @@ def test_validation_error_json_column_not_found_uses_structured_error(sqlite_pat
     assert any("qdo inspect" in step["cmd"] for step in payload["try_next"])
 
 
-def test_validation_error_json_session_not_found_uses_structured_error(tmp_path: Path) -> None:
+def test_validation_error_json_session_not_found_uses_structured_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
     result = runner.invoke(app, ["-f", "json", "session", "show", "nope"])
     assert result.exit_code != 0
     payload = json.loads(result.output)
@@ -310,7 +314,7 @@ def test_validation_error_json_metadata_undo_drift(
 
     monkeypatch.chdir(tmp_path)
     runner.invoke(app, ["metadata", "init", "-c", sqlite_path, "-t", "users"])
-    meta_file = tmp_path / ".qdo" / "metadata" / "test" / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     meta = yaml.safe_load(meta_file.read_text())
     meta["notes"] = "manual drift"
     meta_file.write_text(yaml.safe_dump(meta, sort_keys=False))

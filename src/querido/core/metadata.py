@@ -7,8 +7,9 @@ import json
 import math
 import os
 import re
+import time
 from collections import Counter
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,8 @@ from querido.core.metadata_field import (
     REFRESH_PRESERVED_COLUMN_FIELDS,
     REFRESH_PRESERVED_TABLE_FIELDS,
     SURFACEABLE_COLUMN_FIELDS,
+    is_provenance,
+    is_wrapped_field,
     unwrap_field,
 )
 
@@ -49,25 +52,105 @@ def get_metadata_dir(connection: str) -> Path:
     File paths are sanitized to a safe directory name (basename without
     extension) to avoid nested directory issues.
     """
-    import os
-
-    safe_name = _sanitize_connection_name(connection)
-    base = os.environ.get("QDO_METADATA_DIR")
-    if base:
-        return Path(base) / safe_name
-    return Path(".qdo") / "metadata" / safe_name
+    base = _metadata_base()
+    return base / _sanitize_connection_name(connection)
 
 
 def _sanitize_connection_name(connection: str) -> str:
     """Convert a connection string to a safe directory name.
 
-    Named connections pass through unchanged. File paths are reduced
-    to their stem (e.g., ``/path/to/my.db`` → ``my``).
+    Named connections pass through unchanged. File paths include a readable
+    stem and a stable digest of their normalized absolute path.
     """
-    # If it looks like a file path, use the stem
-    if "/" in connection or "\\" in connection or connection.endswith((".db", ".duckdb", ".ddb")):
-        return Path(connection).stem
+    if _is_direct_path(connection):
+        normalized = _normalized_path(connection)
+        digest = hashlib.sha256(normalized.encode()).hexdigest()[:10]
+        return f"path-{Path(connection).stem}-{digest}"
     return connection
+
+
+def _is_direct_path(connection: str) -> bool:
+    return (
+        "/" in connection or "\\" in connection or connection.endswith((".db", ".duckdb", ".ddb"))
+    )
+
+
+def _normalized_path(connection: str) -> str:
+    return os.path.normcase(str(Path(connection).expanduser().resolve(strict=False)))
+
+
+def _metadata_base() -> Path:
+    base = os.environ.get("QDO_METADATA_DIR")
+    return Path(base) if base else Path(".qdo") / "metadata"
+
+
+def _connection_matches(stored: object, requested: str) -> bool:
+    if not isinstance(stored, str):
+        return False
+    if _is_direct_path(requested):
+        if not _is_direct_path(stored) or not Path(stored).is_absolute():
+            return False
+        return _normalized_path(stored) == _normalized_path(requested)
+    return stored == requested
+
+
+def _legacy_metadata_dir(connection: str) -> Path | None:
+    if not _is_direct_path(connection) or not Path(connection).is_absolute():
+        return None
+    return _metadata_base() / Path(connection).stem
+
+
+def _adopt_legacy_metadata(connection: str, base: Path, destination: Path) -> None:
+    legacy = base / Path(connection).stem
+    if not legacy.exists() or legacy == destination:
+        return
+    lock = base / "_migration_locks" / f"{Path(connection).stem}.lock"
+    with _file_lock(lock):
+        if not legacy.exists():
+            return
+        paths = sorted(legacy.glob("*.yaml"))
+        docs = [read_table_doc(path) for path in paths]
+        if not docs or any(
+            not isinstance(doc, dict)
+            or not _connection_matches(
+                doc.get("connection_identity", doc.get("connection")), connection
+            )
+            or not isinstance(doc.get("table"), str)
+            or not doc["table"]
+            or doc["table"] != path.stem
+            for path, doc in zip(paths, docs, strict=True)
+        ):
+            raise ValueError(
+                f"Legacy metadata directory {legacy} cannot be safely adopted for {connection!r}; "
+                "its stored connection identity is missing or conflicting. Move it manually."
+            )
+        if destination.exists():
+            raise ValueError(
+                f"Both legacy and current metadata directories exist for {connection!r}; "
+                "refusing an ambiguous migration."
+            )
+        legacy_history = _history_base() / Path(connection).stem
+        destination_history = _history_base() / _sanitize_connection_name(connection)
+        if legacy_history.exists() and destination_history.exists():
+            raise ValueError("Both legacy and current metadata history directories exist.")
+        if legacy_history.exists():
+            destination_history.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(legacy_history, destination_history)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(legacy, destination)
+
+
+def _adopt_legacy_for_mutation(connection: str) -> None:
+    if not _is_direct_path(connection):
+        return
+    if not Path(connection).is_absolute():
+        legacy = _metadata_base() / Path(connection).stem
+        if legacy.exists():
+            raise ValueError(
+                "Relative direct-path legacy metadata is ambiguous; move it manually."
+            )
+        return
+    _adopt_legacy_metadata(connection, _metadata_base(), get_metadata_dir(connection))
 
 
 def metadata_path(connection: str, table: str) -> Path:
@@ -78,10 +161,55 @@ def metadata_path(connection: str, table: str) -> Path:
 def metadata_history_dir(connection: str, table: str) -> Path:
     """Return the history directory for a table's metadata file."""
     safe_name = _sanitize_connection_name(connection)
+    return _history_base() / safe_name / table
+
+
+def _history_base() -> Path:
     base = os.environ.get("QDO_METADATA_DIR")
-    if base:
-        return Path(base) / "_history" / safe_name / table
-    return Path(".qdo") / "metadata_history" / safe_name / table
+    return Path(base) / "_history" if base else Path(".qdo") / "metadata_history"
+
+
+@contextmanager
+def _file_lock(path: Path):
+    """Hold an advisory cross-process lock backed only by the standard library."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        handle.seek(0)
+        if handle.read(1) == b"":
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def metadata_table_lock(connection: str, table: str):
+    """Serialize one table's document and history mutations across processes."""
+    _adopt_legacy_for_mutation(connection)
+    lock = get_metadata_dir(connection) / ".locks" / f"{table}.lock"
+    with _file_lock(lock):
+        _recover_journal(connection, table)
+        yield
 
 
 def undo_metadata(
@@ -96,6 +224,17 @@ def undo_metadata(
     if steps <= 0:
         raise ValueError("--steps must be greater than 0.")
 
+    if dry_run:
+        return _undo_metadata_unlocked(connection, table, steps=steps, dry_run=True, force=force)
+    with metadata_table_lock(connection, table):
+        return _undo_metadata_unlocked(
+            connection, table, steps=steps, dry_run=dry_run, force=force
+        )
+
+
+def _undo_metadata_unlocked(
+    connection: str, table: str, *, steps: int, dry_run: bool, force: bool
+) -> dict:
     path = metadata_path(connection, table)
     records = _read_history_records(connection, table)
     if not records:
@@ -158,15 +297,13 @@ def undo_metadata(
     if dry_run:
         return summary
 
-    if restore_exists:
-        assert restore_text is not None
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(restore_text, encoding="utf-8")
-    else:
-        with suppress(FileNotFoundError):
-            path.unlink()
-
-    _write_history_records(connection, table, records[:-steps])
+    _commit_journal(
+        connection,
+        table,
+        live_text=restore_text if restore_exists else None,
+        records=records[:-steps],
+        snapshots={},
+    )
     return summary
 
 
@@ -183,10 +320,6 @@ def init_metadata(
     Returns the metadata dict that was written.
     Raises FileExistsError if the file already exists (unless *force*).
     """
-    path = metadata_path(connection, table)
-    if path.exists() and not force:
-        raise FileExistsError(f"Metadata already exists: {path}\nUse --force to overwrite.")
-
     from querido.core.template import get_template
 
     template = get_template(connector, table, sample_values=sample_values)
@@ -194,24 +327,20 @@ def init_metadata(
     # Build the YAML-ready dict
     meta = _template_to_metadata(template, connection)
 
-    before_text = path.read_text(encoding="utf-8") if path.exists() else None
-    write_table_doc(path, meta)
-    _record_metadata_history(
-        connection=connection,
-        table=table,
-        command="metadata init",
-        before_text=before_text,
-        after_path=path,
-    )
+    path = metadata_path(connection, table)
+    with metadata_table_lock(connection, table):
+        if path.exists() and not force:
+            raise FileExistsError(f"Metadata already exists: {path}\nUse --force to overwrite.")
+        _write_managed_unlocked(connection, table, meta, command="metadata init")
     return meta
 
 
 def show_metadata(connection: str, table: str) -> dict | None:
     """Read stored metadata for a table. Returns None if not found."""
-    path = metadata_path(connection, table)
+    path = _read_metadata_path(connection, table)
     if not path.exists():
         return None
-    return read_table_doc(path)
+    return read_connection_doc(path, connection)
 
 
 def load_column_metadata(connection: str, table: str) -> dict[str, dict]:
@@ -250,6 +379,31 @@ def load_column_metadata(connection: str, table: str) -> dict[str, dict]:
     return result
 
 
+def load_authoritative_valid_values(connection: str, table: str) -> dict[str, list]:
+    """Return valid-value constraints approved for quality enforcement.
+
+    Plain lists are human-authored and authoritative. Provenance-wrapped lists
+    are authoritative only at confidence 1.0 or greater; lower-confidence
+    captures remain observations surfaced by :func:`load_column_metadata`.
+    """
+    meta = show_metadata(connection, table)
+    if not meta:
+        return {}
+    result: dict[str, list] = {}
+    for col in meta.get("columns") or []:
+        if not isinstance(col, dict) or not isinstance(col.get("name"), str):
+            continue
+        stored = col.get("valid_values")
+        authoritative = not is_wrapped_field(stored)
+        if is_provenance(stored):
+            confidence = stored.get("confidence")
+            authoritative = isinstance(confidence, (int, float)) and confidence >= 1.0
+        values = unwrap_field(stored)
+        if authoritative and isinstance(values, list) and values:
+            result[col["name"]] = values
+    return result
+
+
 def list_metadata(connection: str) -> list[dict]:
     """List all stored metadata files for a connection.
 
@@ -260,13 +414,13 @@ def list_metadata(connection: str) -> list[dict]:
     """
     from querido.core.metadata_score import score_table
 
-    meta_dir = get_metadata_dir(connection)
+    meta_dir = get_metadata_read_dir(connection)
     if not meta_dir.exists():
         return []
 
     results = []
     for yaml_file in sorted(meta_dir.glob("*.yaml")):
-        meta = read_table_doc(yaml_file)
+        meta = read_connection_doc(yaml_file, connection)
         if meta is None:
             continue
         mtime = yaml_file.stat().st_mtime
@@ -349,42 +503,32 @@ def refresh_metadata(
     Returns the updated metadata dict.
     Raises FileNotFoundError if no existing metadata to refresh.
     """
-    path = metadata_path(connection, table)
-    if not path.exists():
-        raise FileNotFoundError(f"No metadata to refresh: {path}\nRun 'qdo metadata init' first.")
-
-    existing = read_table_doc(path)
-    if existing is None:
-        existing = {}
-
     from querido.core.template import get_template
 
     template = get_template(connector, table, sample_values=sample_values)
     fresh = _template_to_metadata(template, connection)
 
-    merged = _merge_metadata(existing, fresh)
-
-    before_text = path.read_text(encoding="utf-8")
-    write_table_doc(path, merged)
-    _record_metadata_history(
-        connection=connection,
-        table=table,
-        command="metadata refresh",
-        before_text=before_text,
-        after_path=path,
-    )
+    path = metadata_path(connection, table)
+    with metadata_table_lock(connection, table):
+        if not path.exists():
+            raise FileNotFoundError(
+                f"No metadata to refresh: {path}\nRun 'qdo metadata init' first."
+            )
+        existing = read_connection_doc(path, connection) or {}
+        merged = _merge_metadata(existing, fresh)
+        _write_managed_unlocked(connection, table, merged, command="metadata refresh")
     return merged
 
 
 def _build_metadata_search_docs(connection: str) -> tuple[list[MetadataSearchDoc], int]:
-    meta_dir = get_metadata_dir(connection)
+    meta_dir = get_metadata_read_dir(connection)
     if not meta_dir.exists():
         return [], 0
 
     docs: list[MetadataSearchDoc] = []
     yaml_files = sorted(meta_dir.glob("*.yaml"))
     for yaml_file in yaml_files:
-        meta = read_table_doc(yaml_file)
+        meta = read_connection_doc(yaml_file, connection)
         if not isinstance(meta, dict):
             continue
         path_str = str(yaml_file)
@@ -645,7 +789,7 @@ def _template_to_metadata(template: dict, connection: str) -> dict:
         }
         columns.append(entry)
 
-    return {
+    result = {
         "table": template.get("table", ""),
         "connection": connection,
         "row_count": template.get("row_count", 0),
@@ -657,6 +801,9 @@ def _template_to_metadata(template: dict, connection: str) -> dict:
         "notes": "",
         "columns": columns,
     }
+    if _is_direct_path(connection):
+        result["connection_identity"] = _normalized_path(connection)
+    return result
 
 
 def _merge_metadata(existing: dict, fresh: dict) -> dict:
@@ -737,6 +884,48 @@ def read_table_doc(path: Path) -> dict | None:
     return doc
 
 
+def read_connection_doc(path: Path, connection: str) -> dict | None:
+    """Read a metadata document and reject a conflicting stored identity."""
+    doc = read_table_doc(path)
+    identity = doc.get("connection_identity", doc.get("connection")) if doc is not None else None
+    expected_table = path.stem
+    if doc is not None and not _connection_matches(identity, connection):
+        raise ValueError(
+            f"Metadata file {path} belongs to connection {identity!r}, "
+            f"not requested connection {connection!r}."
+        )
+    if doc is not None and (
+        not isinstance(doc.get("table"), str) or not doc["table"] or doc["table"] != expected_table
+    ):
+        raise ValueError(f"Metadata file {path} has invalid table identity {doc.get('table')!r}.")
+    return doc
+
+
+def _read_metadata_path(connection: str, table: str) -> Path:
+    current = metadata_path(connection, table)
+    if current.exists():
+        return current
+    legacy = _legacy_metadata_dir(connection)
+    candidate = legacy / f"{table}.yaml" if legacy is not None else current
+    if candidate.exists():
+        read_connection_doc(candidate, connection)
+        return candidate
+    return current
+
+
+def get_metadata_read_dir(connection: str) -> Path:
+    """Return current metadata, or validated legacy metadata, without migrating it."""
+    current = get_metadata_dir(connection)
+    if current.exists():
+        return current
+    legacy = _legacy_metadata_dir(connection)
+    if legacy is None or not legacy.exists():
+        return current
+    for path in legacy.glob("*.yaml"):
+        read_connection_doc(path, connection)
+    return legacy
+
+
 def _write_yaml(path: Path, data: dict) -> None:
     """Write a dict as YAML to *path* atomically.
 
@@ -759,6 +948,21 @@ def _write_yaml(path: Path, data: dict) -> None:
                 sort_keys=False,
                 allow_unicode=True,
             )
+        os.replace(tmp_path, path)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp_path)
+        raise
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    import tempfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
         os.replace(tmp_path, path)
     except BaseException:
         with suppress(OSError):
@@ -805,46 +1009,78 @@ def _read_history_records(connection: str, table: str) -> list[dict]:
 
 def _write_history_records(connection: str, table: str, records: list[dict]) -> None:
     path = _history_log_path(connection, table)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as f:
-        for record in records:
-            f.write(json.dumps(record) + "\n")
+    _write_text_atomic(path, "".join(json.dumps(record) + "\n" for record in records))
 
 
-def _record_metadata_history(
-    *,
-    connection: str,
-    table: str,
-    command: str,
-    before_text: str | None,
-    after_path: Path,
-) -> None:
-    history_dir = metadata_history_dir(connection, table)
-    history_dir.mkdir(parents=True, exist_ok=True)
-    after_text = after_path.read_text(encoding="utf-8")
+def _write_managed_unlocked(connection: str, table: str, doc: dict, *, command: str) -> None:
+    from querido.core.session import active_session_name
+
+    path = metadata_path(connection, table)
+    before_text = path.read_text(encoding="utf-8") if path.exists() else None
+    doc = {"schema_version": doc.get("schema_version", METADATA_SCHEMA_VERSION), **doc}
+    if _is_direct_path(connection):
+        doc["connection_identity"] = _normalized_path(connection)
+    else:
+        doc.pop("connection_identity", None)
+    import yaml
+
+    after_text = yaml.dump(doc, default_flow_style=False, sort_keys=False, allow_unicode=True)
+    records = _read_history_records(connection, table)
     timestamp = datetime.now(UTC).isoformat(timespec="seconds")
     snapshot_name = (
-        f"{len(_read_history_records(connection, table)) + 1:04d}-"
-        f"{timestamp.replace(':', '').replace('+00:00', 'Z')}.yaml"
+        f"{len(records) + 1:04d}-{timestamp.replace(':', '').replace('+00:00', 'Z')}.yaml"
     )
-    snapshot_rel: str | None = None
-    if before_text is not None:
-        snapshot_path = history_dir / snapshot_name
-        snapshot_path.write_text(before_text, encoding="utf-8")
-        snapshot_rel = snapshot_path.name
+    records.append(
+        {
+            "timestamp": timestamp,
+            "command": command,
+            "session": active_session_name(),
+            "before_exists": before_text is not None,
+            "before_snapshot_path": snapshot_name if before_text is not None else None,
+            "before_fingerprint": _fingerprint_text(before_text),
+            "after_fingerprint": _fingerprint_text(after_text),
+        }
+    )
+    snapshots = {snapshot_name: before_text} if before_text is not None else {}
+    _commit_journal(connection, table, live_text=after_text, records=records, snapshots=snapshots)
 
-    record = {
-        "timestamp": timestamp,
-        "command": command,
-        "session": os.environ.get("QDO_SESSION", "").strip() or None,
-        "before_exists": before_text is not None,
-        "before_snapshot_path": snapshot_rel,
-        "before_fingerprint": _fingerprint_text(before_text),
-        "after_fingerprint": _fingerprint_text(after_text),
-    }
-    records = _read_history_records(connection, table)
-    records.append(record)
-    _write_history_records(connection, table, records)
+
+def _journal_path(connection: str, table: str) -> Path:
+    return get_metadata_dir(connection) / ".journals" / f"{table}.json"
+
+
+def _commit_journal(
+    connection: str,
+    table: str,
+    *,
+    live_text: str | None,
+    records: list[dict],
+    snapshots: dict[str, str],
+) -> None:
+    journal = _journal_path(connection, table)
+    _write_text_atomic(
+        journal,
+        json.dumps({"live_text": live_text, "records": records, "snapshots": snapshots}),
+    )
+    _recover_journal(connection, table)
+
+
+def _recover_journal(connection: str, table: str) -> None:
+    journal = _journal_path(connection, table)
+    if not journal.exists():
+        return
+    payload = json.loads(journal.read_text(encoding="utf-8"))
+    history_dir = metadata_history_dir(connection, table)
+    for name, text in payload["snapshots"].items():
+        _write_text_atomic(history_dir / name, text)
+    path = metadata_path(connection, table)
+    if payload["live_text"] is None:
+        with suppress(FileNotFoundError):
+            path.unlink()
+    else:
+        _write_text_atomic(path, payload["live_text"])
+    _write_history_records(connection, table, payload["records"])
+    journal.unlink()
 
 
 def _fingerprint_text(text: str | None) -> str | None:

@@ -37,9 +37,9 @@ receive compatibility treatment from the first PyPI release.
 
 Specialist exploration, generation, setup, and interactive commands remain
 available but are secondary surface. They may evolve, always with deprecation
-before a rename or removal. `workflow` is explicitly experimental until real
-projects establish that its schema and recovery behavior deserve a stable
-contract.
+before a rename or removal. `workflow` and `session` ship behind
+`QDO_EXPERIMENTAL=1`; their CLI routes, schemas, and recovery behavior have no
+compatibility promise until real projects establish that they deserve one.
 
 ---
 
@@ -58,12 +58,12 @@ catalog     context       metadata    query     report / bundle
 Concrete example:
 
 1. `qdo values --write-metadata -c mydb -t orders -C status`
-   writes `valid_values: [pending, shipped, delivered, cancelled]` to
-   `.qdo/metadata/mydb/orders.yaml`.
+   records the observed values `[pending, shipped, delivered, cancelled]` as
+   provenance-wrapped `valid_values` in `.qdo/metadata/mydb/orders.yaml`.
 2. The next `qdo context -c mydb -t orders` surfaces those valid values on the
    `status` column automatically.
-3. The next `qdo quality -c mydb -t orders` flags every row whose status isn't
-   one of the documented values.
+3. The next `qdo quality -c mydb -t orders` surfaces that observation but only
+   flags violations after `valid_values` is human-authored or has confidence 1.0.
 4. The next `qdo bundle export -c mydb -t orders` captures all of that,
    connection-agnostic, for a teammate to import.
 
@@ -90,8 +90,8 @@ and the reason everything here says *deterministic*:
   does) ignore a note. It cannot ignore a tool error: qdo validates table and column
   names at the query boundary and fails with fuzzy did-you-mean suggestions.
 - **Notes are prose; metadata is typed.** Free-form notes can't be machine-checked.
-  `valid_values` in YAML is mechanically enforced by `quality`, merged into `context`,
-  and carried into a bundle — one captured fact, three deterministic consumers.
+  approved `valid_values` in YAML is mechanically enforced by `quality`; inferred
+  values remain visible in `context` without becoming policy. Both travel in bundles.
 - **Notes go stale silently; metadata has provenance.** Every qdo write is
   provenance-tracked and reversible (`metadata undo`); `metadata refresh` re-profiles
   while preserving human-authored fields. Nothing curates a CLAUDE.md.
@@ -226,8 +226,9 @@ When evaluating any proposed feature, in order:
   2026-04-22. Pre-beta audit pass (26 items across 5 tiers) landed 2026-04-23.
 - **Eval:** 45/45 (100%) across haiku, sonnet, and opus on 15 tasks.
   Haiku 15/15, sonnet 15/15, opus 15/15. Zero failures.
-- **Surface:** 32 top-level commands across 10 categories. The structured
-  envelope is emitted by all data-emitting scans — `sql` and `snowflake`
+- **Surface:** root help promotes the supported core and progressively reveals
+  secondary commands; hidden reference and opt-in experimental routes do not
+  compete with that path. The structured envelope is emitted by all data-emitting scans — `sql` and `snowflake`
   gained envelope coverage in the pre-release polish pass. Commands that
   correctly don't emit: `explore` (TUI), `report` (HTML artifact), `tutorial`
   (interactive), `completion` (install artifact).

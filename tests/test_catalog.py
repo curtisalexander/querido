@@ -5,6 +5,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.core.metadata import metadata_path
 
 runner = CliRunner()
 
@@ -178,8 +179,7 @@ def test_catalog_enrich(sqlite_path: str, tmp_path: Path, monkeypatch):
     assert result.exit_code == 0
 
     # Fill in human fields
-    meta_dir = tmp_path / ".qdo" / "metadata" / "test"
-    meta_file = meta_dir / "users.yaml"
+    meta_file = metadata_path(sqlite_path, "users")
     meta = yaml.safe_load(meta_file.read_text())
     meta["table_description"] = "Application user accounts"
     meta["data_owner"] = "Identity team"
