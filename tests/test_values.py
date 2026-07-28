@@ -29,6 +29,8 @@ def test_get_distinct_values_quotes_dotted_table_per_segment():
     from querido.core.values import get_distinct_values
 
     class _CaptureConnector:
+        dialect = "sqlite"
+
         def __init__(self) -> None:
             self.sql = ""
 
@@ -47,6 +49,17 @@ def test_get_distinct_values_quotes_dotted_table_per_segment():
     conn_plain = _CaptureConnector()
     get_distinct_values(cast(Connector, conn_plain), "users", "name")
     assert 'from "users"' in conn_plain.sql
+
+
+def test_values_template_falls_back_for_snowflake():
+    """Snowflake uses the shared grouped/window query without a dialect override."""
+    from querido.sql.renderer import render_template
+
+    sql = render_template("values", "snowflake", table="DB.PUBLIC.USERS", column="name", limit=11)
+    assert 'from "DB"."PUBLIC"."USERS"' in sql
+    assert "count(*) over() as distinct_count" in sql
+    assert "where value is not null" in sql
+    assert "limit 11" in sql
 
 
 def test_values_sqlite(sqlite_path: str):

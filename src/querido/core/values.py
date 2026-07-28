@@ -56,34 +56,22 @@ def get_distinct_values(
     surfaced as ``stored_metadata`` so the agent sees what earlier runs
     captured without a second call.
     """
-    from querido.connectors.base import (
-        quote_qualified_name,
-        validate_column_name,
-        validate_table_name,
-    )
+    from querido.connectors.base import validate_column_name, validate_table_name
+    from querido.sql.renderer import render_template
 
     validate_table_name(table)
     validate_column_name(column)
-    quoted_table = quote_qualified_name(table)
 
     # Single-scan CTE: group once, derive stats from the grouped result.
     # We fetch max_values + 1 rows to detect truncation without a separate
     # count(distinct) query.
     fetch_limit = max_values + 1
-    values_sql = (
-        f"with grouped as ("
-        f'select "{column}" as value, count(*) as count '
-        f"from {quoted_table} "
-        f'group by "{column}"'
-        f") "
-        f"select value, count, "
-        f"(select sum(count) from grouped) as total_rows, "
-        f"coalesce((select count from grouped where value is null), 0) as null_count, "
-        f"count(*) over() as distinct_count "
-        f"from grouped "
-        f"where value is not null "
-        f"order by count desc, value asc "
-        f"limit {fetch_limit}"
+    values_sql = render_template(
+        "values",
+        connector.dialect,
+        table=table,
+        column=column,
+        limit=fetch_limit,
     )
     rows = connector.execute(values_sql)
 
