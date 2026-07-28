@@ -177,11 +177,19 @@ def _history_base() -> Path:
 def _file_lock(path: Path):
     """Hold an advisory cross-process lock backed only by the standard library."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        empty = path.stat().st_size == 0
+    except FileNotFoundError:
+        empty = True
+    if empty:
+        try:
+            with path.open("ab") as initializer:
+                initializer.write(b"0")
+                initializer.flush()
+        except PermissionError:
+            if path.stat().st_size == 0:
+                raise
     with path.open("a+b") as handle:
-        handle.seek(0)
-        if handle.read(1) == b"":
-            handle.write(b"0")
-            handle.flush()
         handle.seek(0)
         if os.name == "nt":
             import msvcrt
