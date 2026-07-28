@@ -223,13 +223,13 @@ class LazyGroup(TyperGroup):
         with formatter.section("First steps"):
             formatter.write_dl(
                 [
-                    ("catalog -c ./data.db", "Start directly from a SQLite file."),
-                    ("context -c ./data.db -t TABLE", "Understand one table."),
+                    ("qdo catalog -c ./data.db", "Start directly from a SQLite file."),
+                    ("qdo context -c ./data.db -t TABLE", "Understand one table."),
                     (
-                        "agent install skill",
+                        "qdo agent install skill",
                         "Install provider-neutral coding-agent instructions.",
                     ),
-                    ("tutorial explore", "Walk the full loop with included data."),
+                    ("qdo tutorial explore", "Walk the full loop with included data."),
                 ]
             )
 

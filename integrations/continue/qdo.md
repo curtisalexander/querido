@@ -9,7 +9,7 @@ alwaysApply: false
 
 qdo is an agent-first data exploration CLI that turns one-off investigation into reusable team knowledge.
 
-Pass `-f json` on every invocation for machine-readable output — the envelope is `{command, data, next_steps, meta}` with deterministic `next_steps` hints that chain investigations. Canonical placement is right after `qdo` (`qdo -f json <cmd> ...`). Shortcut: `export QDO_FORMAT=json` sets the default for a shell session.
+Pass `-f json` on scanning and query invocations you need to parse — the envelope is `{command, data, next_steps, meta}` with deterministic `next_steps` hints that chain investigations. Canonical placement is right after `qdo` (`qdo -f json <cmd> ...`). Artifact-producing and interactive commands keep their own output behavior. Shortcut: `export QDO_FORMAT=json` sets the default for a shell session.
 
 ## Promoted workflow
 
@@ -152,7 +152,7 @@ qdo -f json context -c mydb -t orders
 qdo -f json metadata show -c mydb -t orders
 ```
 
-Shortcut if you are setting up a Continue session and want every call to be JSON without the flag:
+Shortcut if you want JSON to be the default for commands that support structured output:
 
 ```bash
 export QDO_FORMAT=json   # prefer explicit -f json per call; this is a convenience

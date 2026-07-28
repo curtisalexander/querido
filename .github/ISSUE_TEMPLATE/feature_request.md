@@ -22,7 +22,7 @@ qdo ...
 ## Why it belongs in qdo
 
 <!--
-qdo is a focused tool (see DIFFERENTIATION.md). Check one or more:
+qdo is a focused tool (see `docs/DIFFERENTIATION.md`). Check one or more:
 
 - [ ] Tightens the compounding loop (discover → understand → capture → answer → hand off)
 - [ ] Closes a gap an agent consuming `-f json` output would hit
@@ -31,7 +31,7 @@ qdo is a focused tool (see DIFFERENTIATION.md). Check one or more:
 - [ ] Something else — say why
 
 If the feature would pull qdo toward being qsv / datasette / visidata / an in-product NL-to-SQL
-assistant, read DIFFERENTIATION.md "What qdo deliberately isn't" first — those directions are
+assistant, read `docs/DIFFERENTIATION.md` "What qdo deliberately isn't" first — those directions are
 rejected by design.
 -->
 

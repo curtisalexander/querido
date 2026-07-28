@@ -88,11 +88,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.sdist]
 # Internal process docs — useful in the repo, noise in a published sdist.
 exclude = [
-    "PLAN.md",
-    "IDEAS.md",
+    "docs/PLAN.md",
+    "docs/IDEAS.md",
     "docs/archive/",
     "docs/research/",
-    "RELEASING.md",
+    "docs/RELEASING.md",
 ]
 
 [tool.hatch.build.targets.wheel]

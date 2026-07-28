@@ -12,8 +12,9 @@ rejected directions live in [IDEAS.md](./IDEAS.md).
   one-time trusted-publisher setup as incomplete.
 - **Supported core:** `catalog`, `context`, `metadata`, `query`, `assert`,
   `quality`, `report`, and `bundle`.
-- **Experimental:** workflows remain available but do not yet have a stable
-  schema or recovery contract.
+- **Experimental:** workflows and sessions remain in the package but their CLI
+  routes and ambient recording require `QDO_EXPERIMENTAL=1`. Their schemas,
+  APIs, and recovery behavior have no compatibility promise before 1.0.
 - **Verification baseline:** the last recorded full local gate was green, and
   Codex matrix coverage was **45/45 (100%)** across `gpt-5.4-mini`, `gpt-5.4`,
   and `gpt-5.6-sol` on 2026-07-23 after targeted retries completed five

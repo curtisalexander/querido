@@ -31,12 +31,16 @@ def get_distribution(
     threshold as ``profile``).  Use *sample* to set an explicit sample
     size, or *no_sample* to force a full scan.
     """
+    from querido.connectors.base import validate_column_name, validate_table_name
     from querido.core._utils import (
         build_sample_source,
         is_numeric_type,
         resolve_row_count_for_sampling,
     )
     from querido.sql.renderer import render_template
+
+    validate_table_name(table)
+    validate_column_name(column)
 
     col_type = column_type
     if col_type is None:

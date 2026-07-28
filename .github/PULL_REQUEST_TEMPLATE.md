@@ -3,7 +3,7 @@ Thanks for contributing to qdo. A few quick pointers before you submit:
 
 - Run `uv run ruff format`, `uv run ruff check`, `uv run ty check`, and `uv run pytest` locally.
 - Keep commits focused; prefer new commits over --amend.
-- For docs changes, check that file-tree listings in ARCHITECTURE.md still match reality.
+- For docs changes, check that file-tree listings in `docs/ARCHITECTURE.md` still match reality.
 -->
 
 ## Summary
@@ -39,4 +39,4 @@ If the change is CLI-visible, include the invocation and the expected envelope s
 
 ## Related
 
-<!-- Issues, prior PRs, PLAN.md items, or DIFFERENTIATION.md sections this touches. -->
+<!-- Issues, prior PRs, docs/PLAN.md items, or docs/DIFFERENTIATION.md sections this touches. -->

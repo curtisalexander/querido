@@ -6,7 +6,7 @@
 >
 > **Audience:** future-me and any contributor weighing whether qdo should
 > evolve from "an opinionated set of commands" toward "an opinionated *core*
-> with a sanctioned mutation surface." Read [DIFFERENTIATION.md](../../DIFFERENTIATION.md)
+> with a sanctioned mutation surface." Read [DIFFERENTIATION.md](../DIFFERENTIATION.md)
 > first; this doc tests its invariants against an idea that *almost* violates
 > them.
 
@@ -390,6 +390,6 @@ yet" and this doc gets a "rejected" status block at the top.
 - Pragmatic Engineer, *"Building Pi, and what makes self-modifying software
   so fascinating"* —
   [newsletter.pragmaticengineer.com/p/building-pi-and-what-makes-self-modifying](https://newsletter.pragmaticengineer.com/p/building-pi-and-what-makes-self-modifying)
-- qdo: [DIFFERENTIATION.md](../../DIFFERENTIATION.md), [IDEAS.md](../../IDEAS.md),
-  [ARCHITECTURE.md](../../ARCHITECTURE.md), `src/querido/core/workflow/spec.py`
+- qdo: [DIFFERENTIATION.md](../DIFFERENTIATION.md), [IDEAS.md](../IDEAS.md),
+  [ARCHITECTURE.md](../ARCHITECTURE.md), `src/querido/core/workflow/spec.py`
   (the existing-extension-shape that this proposal sits next to).

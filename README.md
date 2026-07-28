@@ -32,8 +32,8 @@ memory and the map.
 
 qdo is built for **un-modeled data**: extracts, replicas, vendor drops, scratch
 SQLite or DuckDB files, and warehouse corners that have not been curated yet.
-See [What sets qdo apart](./DIFFERENTIATION.md) for the product boundaries and
-the directions qdo deliberately does not pursue.
+See [What sets qdo apart](https://github.com/curtisalexander/querido/blob/main/docs/DIFFERENTIATION.md)
+for the product boundaries and the directions qdo deliberately does not pursue.
 
 ## Install only what you use
 
@@ -54,7 +54,8 @@ always-available backend; optional integrations are imported only when used.
 
 > **Release status:** `0.2.0` is prepared but not yet published to PyPI. Until
 > `0.2.0` is published, install from a checkout with `uv tool install .`
-> or run `uv sync && uv run qdo --help`. See [Releasing](./RELEASING.md).
+> or run `uv sync && uv run qdo --help`. See the
+> [release runbook](https://github.com/curtisalexander/querido/blob/main/docs/RELEASING.md).
 
 ## Start with one table
 
@@ -148,9 +149,9 @@ optional [Continue rule](./integrations/continue/qdo.md).
 - **Understand output, sampling, experimental sessions, and exit codes:** [CLI reference](./docs/cli-reference.md)
 - **See generated artifacts:** [examples](./docs/examples/README.md)
 - **Automate a repeated investigation:** [workflow authoring](./integrations/skills/WORKFLOW_AUTHORING.md) (experimental)
-- **Understand the implementation:** [architecture](./ARCHITECTURE.md)
+- **Understand the implementation:** [architecture](https://github.com/curtisalexander/querido/blob/main/docs/ARCHITECTURE.md)
 - **Contribute:** [contributor guide](./AGENTS.md)
-- **See current committed work:** [plan](./PLAN.md)
+- **See current committed work:** [plan](https://github.com/curtisalexander/querido/blob/main/docs/PLAN.md)
 
 qdo stores sessions as JSONL, metadata as YAML, bundles as directories or ZIP
 archives containing metadata and optional column sets, and workflows as YAML.

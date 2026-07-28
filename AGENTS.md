@@ -4,10 +4,10 @@ This file helps people (and coding agents) contributing to qdo get up to speed q
 
 ## Where to look first
 
-- **Product story** — [DIFFERENTIATION.md](./DIFFERENTIATION.md) (5 min). Read this **before touching code**. It's the orientation doc on what qdo is for, what it deliberately isn't, and the invariants that keep it that way. Prevents whole classes of well-intentioned-but-off-target changes.
-- **What's next** — [PLAN.md](./PLAN.md) is the current commitment list. Work from its **Do next** section; unchecked items in archived plans or research notes are not commitments.
-- **What's been considered and rejected** — [IDEAS.md](./IDEAS.md). Before proposing a new feature, check here — the filter in DIFFERENTIATION.md plus the rejected list catch most drift.
-- **Code layout** — [ARCHITECTURE.md](./ARCHITECTURE.md). Current layers, dependency direction, API boundaries, and primary flows.
+- **Product story** — [DIFFERENTIATION.md](./docs/DIFFERENTIATION.md) (5 min). Read this **before touching code**. It's the orientation doc on what qdo is for, what it deliberately isn't, and the invariants that keep it that way. Prevents whole classes of well-intentioned-but-off-target changes.
+- **What's next** — [PLAN.md](./docs/PLAN.md) is the current commitment list. Work from its **Do next** section; unchecked items in archived plans or research notes are not commitments.
+- **What's been considered and rejected** — [IDEAS.md](./docs/IDEAS.md). Before proposing a new feature, check here — the filter in DIFFERENTIATION.md plus the rejected list catch most drift.
+- **Code layout** — [ARCHITECTURE.md](./docs/ARCHITECTURE.md). Current layers, dependency direction, API boundaries, and primary flows.
 - **End-user surface** — [README.md](./README.md) and [docs/cli-reference.md](./docs/cli-reference.md). Don't duplicate that content here.
 - **Agent integration** — [integrations/skills/SKILL.md](./integrations/skills/SKILL.md) is the provider-neutral source of truth; [integrations/continue/qdo.md](./integrations/continue/qdo.md) is an optional provider-specific adapter. If you're using qdo *from* an agent, read SKILL.md; if you're changing the agent-facing envelope, update both.
 
@@ -76,7 +76,7 @@ Every scanning command emits `{command, data, next_steps, meta}` via `output/env
 
 ### 3. Files as primitives
 
-Sessions write JSONL. Metadata writes YAML. Bundles are zips. Workflows are YAML. If a feature wants a daemon, socket, or hosted surface, it's the wrong feature — see the rejected directions in IDEAS.md.
+Sessions write JSONL. Metadata writes YAML. Bundles are zips. Workflows are YAML. If a feature wants a daemon, socket, or hosted surface, it's the wrong feature — see the rejected directions in `docs/IDEAS.md`.
 
 ### 4. Deterministic tools — no LLM calls inside qdo
 
@@ -92,11 +92,11 @@ Every backend implements the `Connector` protocol in `connectors/base.py` and su
 
 ### 7. SQL templates, not string literals
 
-All database queries live in `.sql` files under `src/querido/sql/templates/` and are rendered with Jinja2. Exception: connector `get_columns()` methods, which use backend-specific mechanisms (`PRAGMA`, `information_schema`, `duckdb_columns()`). See ARCHITECTURE.md for the renderer's dialect-fallback rules.
+All database queries live in `.sql` files under `src/querido/sql/templates/` and are rendered with Jinja2. Exception: connector `get_columns()` methods, which use backend-specific mechanisms (`PRAGMA`, `information_schema`, `duckdb_columns()`). See `docs/ARCHITECTURE.md` for the renderer's dialect-fallback rules.
 
 ### 8. Preserve CLI surface
 
-Renames and removals preserve the public invocation names. Deprecation precedes removal. `qdo workflow run <name>` is the canonical workflow invocation — there is no `qdo <workflow-name>` sugar alias (that was considered and rejected; see IDEAS.md).
+Renames and removals preserve the public invocation names. Deprecation precedes removal. `qdo workflow run <name>` is the canonical workflow invocation — there is no `qdo <workflow-name>` sugar alias (that was considered and rejected; see `docs/IDEAS.md`).
 
 ## Writing tests
 

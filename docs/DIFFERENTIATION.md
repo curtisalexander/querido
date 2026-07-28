@@ -234,15 +234,15 @@ When evaluating any proposed feature, in order:
   (interactive), `completion` (install artifact).
 - **Active work:** dogfood, release verification, and the hallucination
   benchmark in [PLAN.md](./PLAN.md). Completed phase and audit history is in
-  [`docs/archive/`](./docs/archive/).
+  [`archive/`](./archive/).
 
 ---
 
 ## Where to look when you're lost
 
-- **Product story:** this file + [README.md](./README.md) "Start with one table".
-- **How to be helpful as a coding agent:** [AGENTS.md](./AGENTS.md) and
-  [integrations/skills/SKILL.md](./integrations/skills/SKILL.md).
+- **Product story:** this file + [README.md](../README.md) "Start with one table".
+- **How to be helpful as a coding agent:** [AGENTS.md](../AGENTS.md) and
+  [integrations/skills/SKILL.md](../integrations/skills/SKILL.md).
 - **What's built, what's next:** [PLAN.md](./PLAN.md).
 - **What was considered and rejected:** [IDEAS.md](./IDEAS.md).
 - **Code structure:** [ARCHITECTURE.md](./ARCHITECTURE.md).

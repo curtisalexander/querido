@@ -163,6 +163,19 @@ def test_for_metadata_search_with_match_points_to_show_and_context() -> None:
     assert any('select "customer_email"' in cmd for cmd in cmds)
 
 
+def test_for_metadata_search_quotes_qualified_table_segments() -> None:
+    steps = ns.for_metadata_search(
+        {
+            "metadata_file_count": 1,
+            "results": [{"table": "analytics.orders", "column": "customer_email"}],
+        },
+        connection="c",
+    )
+
+    query = next(step["cmd"] for step in steps if "qdo query" in step["cmd"])
+    assert 'from "analytics"."orders"' in query
+
+
 def test_for_metadata_search_empty_index_points_to_list_and_catalog() -> None:
     steps = ns.for_metadata_search(
         {"metadata_file_count": 0, "results": []},

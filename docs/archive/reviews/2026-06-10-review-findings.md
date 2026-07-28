@@ -1,7 +1,7 @@
 # Archived review findings — 2026-06-10
 
 > **Historical record.** All code findings shipped. L35 remains as the
-> post-publication clean-room check in [the active plan](../../../PLAN.md).
+> post-publication clean-room check in [the active plan](../../PLAN.md).
 > The distribution decisions below were later superseded by the 0.2.0 PyPI
 > release plan.
 

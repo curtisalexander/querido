@@ -34,13 +34,17 @@ See the [README install section](https://github.com/curtisalexander/querido#inst
 ## Connection Setup
 
 ```bash
-# Add a named connection
-qdo config add --name mydb --type duckdb --path ./analytics.duckdb
+# Start directly from a SQLite file with no setup
+qdo catalog -c ./my.db
+qdo context -c ./my.db -t users
 
-# Or point directly at a file
-qdo preview -c ./my.db -t users
-qdo preview -c ./data.duckdb -t sales
-qdo preview -c ./file.parquet -t file   # DuckDB auto-registers parquet
+# DuckDB and Parquet require the duckdb extra, but no named connection
+qdo catalog -c ./data.duckdb
+qdo catalog -c ./file.parquet
+
+# Optionally save a connection under a short name
+qdo config add --name mydb --type duckdb --path ./analytics.duckdb
+qdo catalog -c mydb
 ```
 
 Connections are stored in `~/.config/qdo/connections.toml` (Linux), `~/Library/Application Support/qdo/connections.toml` (macOS), or `%LOCALAPPDATA%\qdo\connections.toml` (Windows). Override with `QDO_CONFIG` env var.
@@ -269,7 +273,7 @@ Undo is table-scoped and guarded: if the current file has drifted since the last
 
 ## Agent Mode
 
-Set `QDO_FORMAT` to get structured output from all commands by default, without passing `--format` on every call:
+Set `QDO_FORMAT` to make structured output the default for commands that support it, without passing `--format` on every call. Artifact-producing and interactive commands retain their own behavior:
 
 ```bash
 export QDO_FORMAT=json
@@ -304,7 +308,8 @@ Press **Ctrl-C** to cancel a running query. The CLI will:
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Error (bad input, database error, etc.) |
+| 1 | General CLI or validation error; also `qdo assert` assertion failure |
+| 2 | `qdo assert` database-reported SQL execution error |
 | 130 | Query cancelled (Ctrl-C) |
 
 ## Working with Multiple Snowflake Databases

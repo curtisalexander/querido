@@ -2,7 +2,7 @@
 
 This document describes the current implementation and its boundaries.
 [DIFFERENTIATION.md](./DIFFERENTIATION.md) owns product intent;
-[AGENTS.md](./AGENTS.md) owns contributor rules; [PLAN.md](./PLAN.md) owns
+[AGENTS.md](../AGENTS.md) owns contributor rules; [PLAN.md](./PLAN.md) owns
 current commitments.
 
 qdo is a deterministic persistent-memory layer for data exploration. The CLI

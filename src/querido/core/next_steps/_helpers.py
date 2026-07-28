@@ -9,6 +9,11 @@ by explicit name.
 from __future__ import annotations
 
 from querido._shell import cmd
+from querido.connectors.base import (
+    quote_qualified_name,
+    validate_column_name,
+    validate_table_name,
+)
 
 
 def _step(argv: list[str], why: str) -> dict:
@@ -33,13 +38,9 @@ def _maybe_suggest_metadata(connection: str, table: str) -> dict | None:
 
 
 def _preview_column_sql(table: str, column: str) -> str:
-    quoted_table = table.replace('"', '""')
-    quoted_column = column.replace('"', '""')
-    return (
-        f'select "{quoted_column}" '
-        f'from "{quoted_table}" '
-        f'where "{quoted_column}" is not null limit 20'
-    )
+    quoted_table = quote_qualified_name(validate_table_name(table))
+    quoted_column = quote_qualified_name(validate_column_name(column))
+    return f"select {quoted_column} from {quoted_table} where {quoted_column} is not null limit 20"
 
 
 def _pick_largest_table(tables: list[dict]) -> str | None:

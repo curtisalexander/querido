@@ -10,7 +10,7 @@ qdo is an agent-first data exploration CLI. The product surface looks ordinary (
 
 This skill is provider-neutral and may be installed in any coding agent that supports project instructions or skill files.
 
-Pass `-f json` on every invocation for machine-readable output — the envelope is `{command, data, next_steps, meta}` with deterministic `next_steps` hints that chain investigations. Canonical placement is right after `qdo` (`qdo -f json <cmd> ...`).
+Pass `-f json` on scanning and query invocations you need to parse — the envelope is `{command, data, next_steps, meta}` with deterministic `next_steps` hints that chain investigations. Canonical placement is right after `qdo` (`qdo -f json <cmd> ...`). Artifact-producing and interactive commands keep their own output behavior.
 
 ## Promoted workflow
 
@@ -38,8 +38,8 @@ Treat `catalog -> context -> capture metadata -> query/assert -> report/bundle` 
 
 ## Agent rules
 
-- Pass `-f json` on every call unless you specifically want rich terminal output — the envelope gives you `next_steps` hints that shape the next call.
-- Do not start with `qdo --help` or `qdo overview` for normal exploration tasks. The command surface is stable; pick from the workflow above.
+- Pass `-f json` on scanning and query calls unless you specifically want rich terminal output — the envelope gives you `next_steps` hints that shape the next call.
+- Do not start with `qdo --help` or `qdo overview` for normal exploration tasks. The supported core workflow is defined; pick from it above. Specialist commands may evolve, and workflows are experimental.
 - Prefer `qdo context` over stitching together `inspect` + `preview` + `profile` for first-pass understanding.
 - Use `qdo query` only after `context` unless the user asks for a narrowly scoped SQL answer immediately.
 - Use drill-down commands only when the default workflow leaves a specific gap.
@@ -232,7 +232,7 @@ Errors go to stderr as structured JSON when `-f json` is set:
 Documented or contract-tested error codes and `try_next` records receive
 compatibility treatment. Human-readable `message` wording does not.
 
-> **Env-var shortcut.** `export QDO_FORMAT=json` defaults every command to JSON so you can drop the flag. Supported, but explicit `-f json` per invocation is the canonical pattern in this doc — it keeps each example self-contained and copyable.
+> **Env-var shortcut.** `export QDO_FORMAT=json` makes JSON the default for commands that support structured output. Artifact-producing and interactive commands retain their own behavior. Explicit `-f json` per invocation is the canonical pattern in this doc — it keeps each example self-contained and copyable.
 
 ## Metadata workflow
 
@@ -369,7 +369,7 @@ Not in the common workflow, but worth knowing about:
 - **`qdo snowflake semantic -c <conn> …`** — emit `create semantic view` DDL
   from live Snowflake schema, comments, and sampled values (review, then run it
   in Snowflake). Snowflake-only.
-- **`qdo snowflake lineage -c <conn> --object <FQN>`** — upstream/downstream
+- **`qdo snowflake lineage -c <conn> --object <fully-qualified-object>`** — upstream/downstream
   trace via Snowflake `GET_LINEAGE`. Snowflake-only.
 
 ## Gotchas

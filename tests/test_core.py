@@ -1,5 +1,7 @@
 """Tests for the querido.core layer."""
 
+import pytest
+
 from querido.connectors.factory import create_connector
 
 # --- core.preview ---
@@ -172,6 +174,16 @@ def test_get_distribution_duckdb(duckdb_path: str) -> None:
         result = get_distribution(conn, "users", "age", buckets=5)
     assert result["mode"] == "numeric"
     assert result["total_rows"] == 2
+
+
+def test_get_distribution_validates_column_when_type_is_pre_resolved(sqlite_path: str) -> None:
+    from querido.core.dist import get_distribution
+
+    with (
+        create_connector({"type": "sqlite", "path": sqlite_path}) as conn,
+        pytest.raises(ValueError, match="Invalid column name"),
+    ):
+        get_distribution(conn, "users", "age; drop table users", column_type="INTEGER")
 
 
 # --- core.lineage ---

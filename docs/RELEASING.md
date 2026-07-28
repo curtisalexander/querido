@@ -85,7 +85,7 @@ uv tool uninstall querido
 Complete the corresponding release-gate item in [PLAN.md](PLAN.md) when these
 core, DuckDB, and all-extras checks pass against the live PyPI package. The
 original L35 finding is preserved in the
-[archived review](docs/archive/reviews/2026-06-10-review-findings.md).
+[archived review](archive/reviews/2026-06-10-review-findings.md).
 
 Note: a pre-publish variant of this check (installing the locally built
 0.2.0 wheel into a fresh venv in a temp dir) was run 2026-07-06 and passed;

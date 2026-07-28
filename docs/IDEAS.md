@@ -5,8 +5,8 @@ It is not a roadmap. Work becomes committed only when it moves to
 [PLAN.md](./PLAN.md), ideally after dogfood supplies a concrete problem.
 
 Detailed research and superseded lists are preserved in the
-[archived ideas notebook](./docs/archive/IDEAS-2026-07-13.md). Focused research
-notes remain under [`docs/research/`](./docs/research/).
+[archived ideas notebook](./archive/IDEAS-2026-07-13.md). Focused research
+notes remain under [`research/`](./research/).
 
 ## Filter before promoting anything
 
@@ -70,7 +70,7 @@ These are questions, not promises, and are intentionally unranked.
 - **Thin MCP adapter:** a small curated set of tools that invokes the CLI and
   returns its envelope verbatim. Build only if users need Claude Desktop,
   Cursor, or another client without shell access. The dated design draft is
-  [research, not a committed 0.3.0 plan](./docs/research/mcp-wrapper-design.md).
+  [research, not a committed 0.3.0 plan](./research/mcp-wrapper-design.md).
 
 ### Broaden file convenience carefully
 
