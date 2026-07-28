@@ -75,8 +75,12 @@ def _is_direct_path(connection: str) -> bool:
     )
 
 
+def _canonical_path(connection: str) -> str:
+    return str(Path(connection).expanduser().resolve(strict=False))
+
+
 def _normalized_path(connection: str) -> str:
-    return os.path.normcase(str(Path(connection).expanduser().resolve(strict=False)))
+    return os.path.normcase(_canonical_path(connection))
 
 
 def _metadata_base() -> Path:
@@ -802,7 +806,7 @@ def _template_to_metadata(template: dict, connection: str) -> dict:
         "columns": columns,
     }
     if _is_direct_path(connection):
-        result["connection_identity"] = _normalized_path(connection)
+        result["connection_identity"] = _canonical_path(connection)
     return result
 
 
@@ -1019,7 +1023,7 @@ def _write_managed_unlocked(connection: str, table: str, doc: dict, *, command: 
     before_text = path.read_text(encoding="utf-8") if path.exists() else None
     doc = {"schema_version": doc.get("schema_version", METADATA_SCHEMA_VERSION), **doc}
     if _is_direct_path(connection):
-        doc["connection_identity"] = _normalized_path(connection)
+        doc["connection_identity"] = _canonical_path(connection)
     else:
         doc.pop("connection_identity", None)
     import yaml
