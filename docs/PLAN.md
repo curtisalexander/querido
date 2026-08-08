@@ -16,10 +16,11 @@ rejected directions live in [IDEAS.md](./IDEAS.md).
   routes and ambient recording require `QDO_EXPERIMENTAL=1`. Their schemas,
   APIs, and recovery behavior have no compatibility promise before 1.0.
 - **Verification baseline:** the last recorded full local gate was green, and
-  Codex matrix coverage was **45/45 (100%)** across `gpt-5.4-mini`, `gpt-5.4`,
-  and `gpt-5.6-sol` on 2026-07-23 after targeted retries completed five
-  initially unresolved combinations. CI is authoritative; do not infer current
-  green status without rerunning checks.
+  the Codex skill-following matrix was **45/45 (100%)** across `gpt-5.4-mini`,
+  `gpt-5.4`, and `gpt-5.6-sol` on 2026-07-23 after targeted retries completed
+  five initially unresolved combinations. This checks command selection and
+  broad response content, not exact answer correctness or hallucination rates.
+  CI is authoritative; do not infer current green status without rerunning checks.
 
 ## Do next
 
@@ -113,6 +114,16 @@ The existing `scripts/eval_skill_files_claude.py` and
 `scripts/eval_skill_files_codex.py` provide provider-specific subprocess and
 evaluation plumbing over the same task catalog. Extend them only after dogfood
 confirms that this remains the right evidence to collect.
+
+The committed outcome harness is `scripts/eval_hallucination.py`. Inspect it
+without provider spend using `uv run python scripts/eval_hallucination.py
+prepare`, `list`, and `dry-run --arm all`. Comparative execution is opt-in:
+`run --provider codex --model <model> --confirm-run` or, after unsetting
+`ANTHROPIC_API_KEY`, `run --provider claude --model <model> --confirm-run
+--max-total-budget-usd <usd>`. Codex refuses `OPENAI_API_KEY` by default; explicitly
+pass `--allow-api-key-billing` only when API-key billing is intended.
+The commitment remains unchecked until an actual four-arm comparative run is
+recorded and reviewed.
 
 ## After release
 

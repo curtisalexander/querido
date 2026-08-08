@@ -278,7 +278,8 @@ output includes `"sampled": true` and a `"sampling_note"` field.** Check these
 fields before treating statistics as exact.
 
 - Null percentages, distinct counts, and min/max are approximate when sampled
-- Row counts are always exact (from database metadata, not scanned)
+- Row counts may be database metadata estimates; use an explicit `count(*)` query
+  when an exact count matters
 - Use `--no-sample` for exact results: `qdo profile -c <conn> -t <table> --no-sample`
 - Use `--exact` to disable approximate count distinct: `qdo quality -c <conn> -t <table> --exact`
 - The threshold is configurable: `export QDO_SAMPLE_THRESHOLD=5000000`

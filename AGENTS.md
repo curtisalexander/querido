@@ -118,7 +118,21 @@ differs.
 
 ## Self-hosting evaluations
 
-Three optional eval scripts live under `scripts/`. All are opt-in — run them
+The skill-file evals below test whether an agent follows qdo's documented
+command surface; they do not establish data-answer accuracy or reduced
+hallucination. The separate four-arm outcome benchmark does that with exact
+oracles. Its spend-free inspection path is:
+
+```bash
+uv run python scripts/eval_hallucination.py prepare
+uv run python scripts/eval_hallucination.py list
+uv run python scripts/eval_hallucination.py dry-run --arm all
+```
+
+Provider runs use `run --provider codex --model <model>` or Claude's explicit
+`--confirm-budget --max-budget-usd <usd>` form documented in `docs/PLAN.md`.
+
+Four optional eval scripts live under `scripts/`. All are opt-in — run them
 locally after docs or command-surface changes; failures that cluster in a
 category point at specific docs to tighten. A complete skill-file check may use
 either supported provider:

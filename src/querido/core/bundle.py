@@ -329,13 +329,22 @@ def export_bundle(
         _write_yaml(staging / "manifest.yaml", manifest)
 
         if as_zip:
-            if output_path.exists():
-                output_path.unlink()
-            with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                for root, _dirs, files in os.walk(staging):
-                    for f in files:
-                        full = Path(root) / f
-                        zf.write(full, full.relative_to(staging))
+            fd, temp_zip = tempfile.mkstemp(
+                dir=output_path.parent,
+                prefix=f"{output_path.name}.",
+                suffix=".tmp",
+            )
+            os.close(fd)
+            try:
+                with zipfile.ZipFile(temp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for root, _dirs, files in os.walk(staging):
+                        for f in files:
+                            full = Path(root) / f
+                            zf.write(full, full.relative_to(staging))
+                os.replace(temp_zip, output_path)
+            finally:
+                with suppress(FileNotFoundError):
+                    Path(temp_zip).unlink()
         else:
             if output_path.exists():
                 if output_path.is_dir():

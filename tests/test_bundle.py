@@ -161,6 +161,27 @@ def test_export_zip(sqlite_path: str, tmp_path: Path, monkeypatch):
     assert report["metadata_count"] == 1
 
 
+def test_failed_zip_export_preserves_existing_bundle(
+    sqlite_path: str, tmp_path: Path, monkeypatch
+) -> None:
+    """A failed replacement must not destroy the last valid handoff artifact."""
+    monkeypatch.chdir(tmp_path)
+    _seed_metadata(sqlite_path, "users")
+    out = tmp_path / "users.zip"
+    out.write_bytes(b"previous valid artifact")
+
+    class FailingZipFile:
+        def __init__(self, *_args, **_kwargs) -> None:
+            raise OSError("simulated write failure")
+
+    monkeypatch.setattr(zipfile, "ZipFile", FailingZipFile)
+    with pytest.raises(OSError, match="simulated write failure"):
+        export_bundle(sqlite_path, ["users"], out, include_column_sets=False, as_zip=True)
+
+    assert out.read_bytes() == b"previous valid artifact"
+    assert not list(tmp_path.glob("users.zip.*.tmp"))
+
+
 def test_bundle_zip_rejects_parent_path(tmp_path: Path) -> None:
     """Archive extraction must not write outside its temporary directory."""
     archive = tmp_path / "unsafe.zip"

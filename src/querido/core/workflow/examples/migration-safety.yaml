@@ -1,8 +1,8 @@
 # why: teaches the "workflow ends in a gate" pattern. The first three steps
-# gather evidence; the last three assert invariants. Agents see how to turn
+# gather evidence; the last step asserts an invariant. Agents see how to turn
 # a scan into a CI-friendly pass/fail before publishing or promoting data.
 name: migration-safety
-description: Gate a table migration with row-count, schema, and null-rate assertions.
+description: Gate a table migration on row-count drift and report its schema changes.
 version: 1
 inputs:
   connection:
@@ -53,20 +53,6 @@ steps:
       ) * 100.0 / nullif((select count(*) from ${before}), 0) as drift_pct"
       --expect-lte ${max_row_delta_pct}
       --name "row-count drift <= ${max_row_delta_pct}%"
-
-  # why: null-rate parity on shared columns. If any non-nullable column in
-  # the before table has nulls in the after table, the migration broke an
-  # invariant. Uses a single SELECT over both tables via subqueries.
-  - id: assert_no_new_nulls
-    # why: only bother if the schemas align on core shape. When diff flagged
-    # removed/changed columns, this check would be comparing apples to
-    # oranges — chain-skip via a when: guard.
-    when: ${schema_diff.data.removed} == [] and ${schema_diff.data.changed} == []
-    run: >
-      qdo assert -c ${connection}
-      --sql "select count(*) from ${after} where rowid < 0"
-      --expect 0
-      --name "no new nulls introduced"
 
 outputs:
   before_row_count: ${before_count.data.rows[0].n}

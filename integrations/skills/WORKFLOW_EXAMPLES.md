@@ -58,11 +58,10 @@ qdo workflow run schema-compare connection=mydb left=orders right=orders_staging
 
 ## migration-safety
 
-**Shape:** gather + assert. Ends in `qdo assert` calls that exit non-zero on invariant violation — CI-friendly.
+**Shape:** gather + assert. Ends in a `qdo assert` call that exits non-zero on invariant violation — CI-friendly.
 **Inputs:** `connection`, `before`, `after`, optional `max_row_delta_pct` (default `1.0`).
-**Pattern:** capture row counts for both tables, diff the schemas, then assert (a) row-count drift is within the threshold and (b) no new nulls were introduced on columns that still exist after the migration. Demonstrates:
+**Pattern:** capture row counts for both tables, diff the schemas, then assert that row-count drift is within the threshold. The schema diff remains evidence for the caller to review; this workflow does not claim to compare per-column null rates. Demonstrates:
 - Using `qdo assert --expect-lte` as the final gate on a workflow.
-- Chain-skip via `when:` when a prior step (here, schema diff) would make a downstream assertion meaningless.
 - Parameterizing a tolerance via the `inputs` block so the same workflow handles strict and loose migrations.
 
 **Use when:** promoting a table from staging to prod, running a schema refactor, or anywhere a migration should be gated on not losing or duplicating rows.

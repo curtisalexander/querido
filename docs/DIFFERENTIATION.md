@@ -86,9 +86,10 @@ It also names qdo's real competitor. Not another product — the null hypothesis
 **"the agent just writes what it learned into CLAUDE.md for free."** qdo's answer,
 and the reason everything here says *deterministic*:
 
-- **Notes are advisory; qdo is enforced.** An agent can (and, per the evidence above,
-  does) ignore a note. It cannot ignore a tool error: qdo validates table and column
-  names at the query boundary and fails with fuzzy did-you-mean suggestions.
+- **Notes are advisory; qdo validates at its boundary.** An agent can (and, per the
+  evidence above, does) ignore a note or bypass qdo entirely. Once it invokes qdo,
+  invalid table and column names fail at the query boundary with fuzzy
+  did-you-mean suggestions instead of becoming plausible-looking SQL.
 - **Notes are prose; metadata is typed.** Free-form notes can't be machine-checked.
   approved `valid_values` in YAML is mechanically enforced by `quality`; inferred
   values remain visible in `context` without becoming policy. Both travel in bundles.
@@ -130,10 +131,12 @@ null hypothesis.
    semantic views for all new implementations. Treat this as an on-ramp to
    Snowflake's native semantics, not a moat.
 
-4. **Self-hosting eval at 45/45 (100%).** `scripts/eval_skill_files_claude.py`
-   runs `claude -p` against the SKILL file and grades results across haiku,
-   sonnet, and opus on 15 tasks. Both a credibility artifact and a regression
-   detector — any SKILL change that drops the score is signal. The pre-beta
+4. **Skill-following eval at 45/45 (100%).** `scripts/eval_skill_files_claude.py`
+   runs `claude -p` against the SKILL file and grades command selection and broad
+   response content across haiku, sonnet, and opus on 15 tasks. It is a command-
+   surface regression detector, not evidence that qdo reduces hallucinations or
+   produces exact answers — that requires the benchmark in [PLAN.md](./PLAN.md).
+   Any SKILL change that drops the score is still signal. The pre-beta
    audit caught the detector doing its job: a hallucinated flag introduced
    during a doc rewrite became a measurable 36/45 regression, progressively
    smaller fixes plus a grading-primitive relaxation (`required_any_of`
