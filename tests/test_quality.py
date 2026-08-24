@@ -190,6 +190,8 @@ def test_compute_column_quality_clamps_approx_distinct_to_row_count() -> None:
     from querido.core.quality import _compute_column_quality
 
     class FakeConnector:
+        dialect = "duckdb"
+
         def execute(self, sql: str) -> list[dict]:
             return [
                 {
@@ -208,6 +210,30 @@ def test_compute_column_quality_clamps_approx_distinct_to_row_count() -> None:
     assert row_count == 5
     assert result[0]["distinct_count"] == 5
     assert result[0]["uniqueness_pct"] == 100.0
+
+
+def test_invalid_quality_values_are_driver_bound() -> None:
+    """Authoritative values must remain parameters rather than becoming SQL literals."""
+    from querido.connectors.base import Connector
+    from querido.core.quality import _count_invalid
+
+    calls: list[tuple[str, tuple | None]] = []
+
+    class FakeConnector:
+        dialect = "snowflake"
+        parameter_placeholder = "%s"
+
+        def execute(self, sql: str, params: dict | tuple | None = None) -> list[dict]:
+            calls.append((sql, cast(tuple | None, params)))
+            return [{"invalid": 2}]
+
+    valid_values = ["O'Reilly", "active"]
+    result = _count_invalid(cast(Connector, FakeConnector()), '"orders"', "status", valid_values)
+
+    assert result == 2
+    assert calls[0][1] == tuple(valid_values)
+    assert "O'Reilly" not in calls[0][0]
+    assert calls[0][0].count("%s") == 2
 
 
 def test_print_quality_rich_summary_uses_status_counts() -> None:

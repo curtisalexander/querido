@@ -1,3 +1,5 @@
+import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -54,6 +56,22 @@ def test_experimental_commands_are_not_accepted_by_default(
     assert "No such command" in result.output
 
 
+def test_session_reports_follow_the_experimental_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("QDO_EXPERIMENTAL", raising=False)
+    stable_help = runner.invoke(app, ["report", "--help"])
+    rejected = runner.invoke(app, ["report", "session", "missing"])
+
+    assert stable_help.exit_code == 0
+    assert "session" not in stable_help.output
+    assert rejected.exit_code != 0
+    assert "No such command" in rejected.output
+
+    monkeypatch.setenv("QDO_EXPERIMENTAL", "1")
+    experimental_help = runner.invoke(app, ["report", "--help"])
+    assert experimental_help.exit_code == 0
+    assert "session" in experimental_help.output
+
+
 def test_root_help_does_not_import_optional_dependencies():
     """Core CLI startup must work without importing any opt-in dependency."""
     script = textwrap.dedent(
@@ -86,6 +104,54 @@ def test_root_help_does_not_import_optional_dependencies():
 
     assert result.returncode == 0, result.stderr
     assert "Start Here Commands" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("args", "env"),
+    [
+        (["-f", "json", "inspect", "-t", "users"], None),
+        (["inspect", "-t", "users"], {"QDO_FORMAT": "json"}),
+    ],
+)
+def test_parser_errors_honor_the_json_contract(
+    args: list[str], env: dict[str, str] | None
+) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "querido", *args],
+        capture_output=True,
+        check=False,
+        env=None if env is None else {**os.environ, **env},
+        text=True,
+    )
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert json.loads(result.stderr)["code"] == "USAGE_ERROR"
+
+
+def test_json_runtime_error_keeps_nonzero_exit_code(tmp_path) -> None:
+    missing = tmp_path / "missing.db"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "querido",
+            "-f",
+            "json",
+            "preview",
+            "-c",
+            str(missing),
+            "-t",
+            "users",
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert json.loads(result.stderr)["error"] is True
 
 
 def test_version():

@@ -143,25 +143,20 @@ def _compute_column_quality(
     if not columns:
         return [], 0
 
+    from querido.connectors.base import validate_column_name
     from querido.core._utils import normalize_distinct_count
+    from querido.sql.renderer import render_template
 
-    def _q(name: str) -> str:
-        return '"' + name.replace('"', '""') + '"'
+    for column in columns:
+        validate_column_name(column.get("name", ""))
 
-    # count(*) rides along with per-column stats — one scan total
-    parts = ["count(*) as _total_rows"]
-    for col in columns:
-        col_name = col.get("name", "")
-        qn = _q(col_name)
-        parts.append(f'count(*) - count({qn}) as "{col_name}_nulls"')
-        if approx:
-            parts.append(f'approx_count_distinct({qn}) as "{col_name}_distinct"')
-        else:
-            parts.append(f'count(distinct {qn}) as "{col_name}_distinct"')
-        parts.append(f'min({qn}) as "{col_name}_min"')
-        parts.append(f'max({qn}) as "{col_name}_max"')
-
-    sql = f"select {', '.join(parts)} from {source}"
+    sql = render_template(
+        "quality/columns",
+        connector.dialect,
+        columns=columns,
+        source=source,
+        approx=approx,
+    )
     stats_row = connector.execute(sql)[0]
     row_count = int(stats_row.get("_total_rows", 0) or 0)
 
@@ -287,39 +282,23 @@ def _count_invalid(
     column: str,
     valid_values: list,
 ) -> int:
-    """Count rows where ``column`` is non-null and not in ``valid_values``.
-
-    Inlines ``valid_values`` as escaped SQL literals rather than bind
-    params — paramstyle differs across SQLite (``?``), DuckDB (``?``),
-    and Snowflake (``%s``), and the set is small (``< 20`` by the
-    ``values --write-metadata`` writer rule).
-    """
+    """Count rows where ``column`` is non-null and not in ``valid_values``."""
     from querido.connectors.base import validate_column_name
+    from querido.sql.renderer import render_template
 
     validate_column_name(column)
-    literals = ", ".join(_sql_literal(v) for v in valid_values)
-    qcol = '"' + column.replace('"', '""') + '"'
-    sql = (
-        f"select count(*) as invalid "
-        f"from {source} "
-        f"where {qcol} is not null and {qcol} not in ({literals})"
+    sql = render_template(
+        "quality/invalid",
+        connector.dialect,
+        source=source,
+        column=column,
+        values=valid_values,
+        placeholder=connector.parameter_placeholder,
     )
-    rows = connector.execute(sql)
+    rows = connector.execute(sql, tuple(valid_values))
     if not rows:
         return 0
     return int(rows[0].get("invalid", 0) or 0)
-
-
-def _sql_literal(value: object) -> str:
-    """Render *value* as a SQL literal (numbers inline, others single-quoted)."""
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return repr(value)
-    text = str(value).replace("'", "''")
-    return f"'{text}'"
 
 
 def _check_duplicate_rows(
@@ -329,18 +308,16 @@ def _check_duplicate_rows(
 ) -> int:
     """Count fully duplicate rows in the table."""
 
-    def _q(name: str) -> str:
-        return '"' + name.replace('"', '""') + '"'
+    from querido.connectors.base import validate_column_name
+    from querido.sql.renderer import render_template
 
-    col_list = ", ".join(_q(c.get("name", "")) for c in columns)
-
-    from querido.connectors.base import quote_qualified_name
-
-    # Count groups that appear more than once
-    sql = (
-        f"select coalesce(sum(dup_count - 1), 0) as duplicates from "
-        f"(select {col_list}, count(*) as dup_count "
-        f"from {quote_qualified_name(table)} group by {col_list} having count(*) > 1) as _d"
+    for column in columns:
+        validate_column_name(column.get("name", ""))
+    sql = render_template(
+        "quality/duplicates",
+        connector.dialect,
+        table=table,
+        columns=columns,
     )
     result = connector.execute(sql)
     return int(result[0].get("duplicates", 0)) if result else 0

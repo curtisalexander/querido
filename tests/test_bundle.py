@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import zipfile
 from pathlib import Path
 
@@ -415,6 +416,17 @@ def test_bundle_inspect_rejects_malformed_manifest(tmp_path: Path) -> None:
         inspect_bundle(bundle)
 
 
+def test_bundle_rejects_path_significant_manifest_table_name(tmp_path: Path) -> None:
+    bundle = tmp_path / "unsafe-table.qdobundle"
+    bundle.mkdir()
+    (bundle / "manifest.yaml").write_text(
+        "format_version: 1\ntables:\n  - name: ../outside\ncolumn_sets: []\n"
+    )
+
+    with pytest.raises(ValueError, match="Invalid table name"):
+        inspect_bundle(bundle)
+
+
 def test_import_dry_run_does_not_write(
     sqlite_path: str, tmp_path: Path, monkeypatch, make_sqlite_db
 ):
@@ -694,6 +706,50 @@ def test_cli_export_and_inspect(sqlite_path: str, tmp_path: Path, monkeypatch):
     result = runner.invoke(app, ["bundle", "inspect", str(tmp_path / "out.qdobundle")])
     assert result.exit_code == 0, result.output
     assert "users" in result.output
+
+
+def test_bundle_cli_commands_emit_multiword_json_envelopes(
+    sqlite_path: str, tmp_path: Path, monkeypatch, make_sqlite_db
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _seed_metadata(sqlite_path, "users")
+    bundle = tmp_path / "out.qdobundle"
+
+    invocations = [
+        (
+            [
+                "bundle",
+                "export",
+                "-c",
+                sqlite_path,
+                "-t",
+                "users",
+                "-o",
+                str(bundle),
+                "--no-column-sets",
+            ],
+            "bundle export",
+        ),
+        (["bundle", "inspect", str(bundle)], "bundle inspect"),
+        (["bundle", "diff", str(bundle), str(bundle)], "bundle diff"),
+        (
+            [
+                "bundle",
+                "import",
+                str(bundle),
+                "--into",
+                make_sqlite_db(str(tmp_path / "target.db")),
+            ],
+            "bundle import",
+        ),
+    ]
+
+    for argv, expected_command in invocations:
+        result = runner.invoke(app, ["-f", "json", *argv])
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert set(payload) == {"command", "data", "next_steps", "meta"}
+        assert payload["command"] == expected_command
 
 
 def test_cli_zip_suffix_writes_zip_archive(sqlite_path: str, tmp_path: Path, monkeypatch):

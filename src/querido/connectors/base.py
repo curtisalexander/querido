@@ -103,15 +103,14 @@ class DatabaseError(ConnectorError):
     """Generic wrapper for driver errors that don't fit a narrower subclass."""
 
 
-def wrap_driver_error(exc: Exception) -> ConnectorError | None:
+def wrap_driver_error(exc: Exception) -> ConnectorError:
     """Classify a raw driver exception into a :class:`ConnectorError` subclass.
-
-    Returns ``None`` when *exc* doesn't match a known pattern — callers
-    should re-raise the original in that case so tracebacks stay intact.
 
     Message-pattern matching is intentionally centralized here so each
     connector wraps driver errors the same way and CLI-layer code can
-    switch on exception type instead of parsing messages.
+    switch on exception type instead of parsing messages. Unclassified
+    failures use :class:`DatabaseError`; callers preserve the raw exception
+    as ``__cause__`` when raising the wrapper.
     """
     msg = str(exc).lower()
     # Column errors first: "does not exist" / "invalid identifier" are used by
@@ -156,7 +155,7 @@ def wrap_driver_error(exc: Exception) -> ConnectorError | None:
         or "authentication token" in msg
     ):
         return AuthenticationError(str(exc))
-    return None
+    return DatabaseError(str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +166,7 @@ def wrap_driver_error(exc: Exception) -> ConnectorError | None:
 @runtime_checkable
 class Connector(Protocol):
     dialect: str
+    parameter_placeholder: str
     supports_concurrent_queries: bool
 
     def execute(self, sql: str, params: dict | tuple | None = None) -> list[dict]:

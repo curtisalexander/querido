@@ -8,7 +8,7 @@ import typer
 from typer.core import TyperGroup
 
 from querido import _click as click
-from querido._argv import hoist_format_flag
+from querido._argv import hoist_format_flag, split_format_flag
 from querido.cli._options import VALID_FORMATS
 
 # ---------------------------------------------------------------------------
@@ -418,4 +418,27 @@ def run() -> None:
             with contextlib.suppress(OSError, ValueError):
                 reconfigure(encoding="utf-8", errors="replace")
     sys.argv[1:] = hoist_format_flag(sys.argv[1:])
-    app()
+    if not _json_errors_requested(sys.argv[1:]):
+        app()
+        return
+
+    try:
+        result = app(standalone_mode=False)
+    except click.ClickException as exc:
+        from querido.cli._errors import _emit_structured_error
+
+        _emit_structured_error(str(exc), "USAGE_ERROR", None, None, [])
+        raise SystemExit(exc.exit_code) from None
+
+    if isinstance(result, int):
+        raise SystemExit(result)
+
+
+def _json_errors_requested(argv: list[str]) -> bool:
+    """Return whether parser-level failures should use the JSON error contract."""
+    import os
+
+    _, explicit = split_format_flag(argv)
+    if explicit is not None:
+        return explicit.lower() == "json"
+    return os.environ.get("QDO_FORMAT", "").strip().lower() == "json"

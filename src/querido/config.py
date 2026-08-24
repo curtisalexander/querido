@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
+
+from querido._lock import file_lock
 
 CONFIG_SCHEMA_VERSION = 1
 COLUMN_SETS_SCHEMA_VERSION = 1
@@ -66,10 +69,27 @@ def save_connections(connections: dict, config_dir: Path | None = None) -> None:
     """Persist connections while preserving compatible top-level fields."""
     config_dir = config_dir or get_config_dir()
     path = config_dir / "connections.toml"
-    root = _load_toml_root(path, maximum_version=CONFIG_SCHEMA_VERSION)
-    root["schema_version"] = CONFIG_SCHEMA_VERSION
-    root["connections"] = connections
-    _write_toml_atomic(path, root)
+    with file_lock(config_dir / ".connections.lock"):
+        root = _load_toml_root(path, maximum_version=CONFIG_SCHEMA_VERSION)
+        root["schema_version"] = CONFIG_SCHEMA_VERSION
+        root["connections"] = connections
+        _write_toml_atomic(path, root)
+
+
+def update_connections[T](update: Callable[[dict], T], config_dir: Path | None = None) -> T:
+    """Apply one read-modify-write transaction to the connection store."""
+    config_dir = config_dir or get_config_dir()
+    path = config_dir / "connections.toml"
+    with file_lock(config_dir / ".connections.lock"):
+        root = _load_toml_root(path, maximum_version=CONFIG_SCHEMA_VERSION)
+        connections = root.get("connections", {})
+        if not isinstance(connections, dict):
+            raise ValueError("connections.toml field 'connections' must be a mapping.")
+        result = update(connections)
+        root["schema_version"] = CONFIG_SCHEMA_VERSION
+        root["connections"] = connections
+        _write_toml_atomic(path, root)
+        return result
 
 
 def _write_toml_atomic(path: Path, data: dict) -> None:
@@ -212,17 +232,18 @@ def save_column_set(
     config_dir: Path | None = None,
 ) -> None:
     """Save a named column set for a connection + table."""
-    entries = _load_column_set_entries(config_dir)
-    entries = [e for e in entries if not _entry_matches(e, connection, table, set_name)]
-    entries.append(
-        {
-            "connection": connection,
-            "table": table,
-            "set": set_name,
-            "columns": list(columns),
-        }
-    )
-    _write_column_set_entries(entries, config_dir)
+    with file_lock(_column_sets_path(config_dir).with_suffix(".lock")):
+        entries = _load_column_set_entries(config_dir)
+        entries = [e for e in entries if not _entry_matches(e, connection, table, set_name)]
+        entries.append(
+            {
+                "connection": connection,
+                "table": table,
+                "set": set_name,
+                "columns": list(columns),
+            }
+        )
+        _write_column_set_entries(entries, config_dir)
 
 
 def load_column_set(
@@ -264,12 +285,13 @@ def delete_column_set(
     config_dir: Path | None = None,
 ) -> bool:
     """Delete a named column set. Returns True if it existed."""
-    entries = _load_column_set_entries(config_dir)
-    kept = [e for e in entries if not _entry_matches(e, connection, table, set_name)]
-    if len(kept) == len(entries):
-        return False
-    _write_column_set_entries(kept, config_dir)
-    return True
+    with file_lock(_column_sets_path(config_dir).with_suffix(".lock")):
+        entries = _load_column_set_entries(config_dir)
+        kept = [e for e in entries if not _entry_matches(e, connection, table, set_name)]
+        if len(kept) == len(entries):
+            return False
+        _write_column_set_entries(kept, config_dir)
+        return True
 
 
 class ConnectionNotFoundError(ValueError):
@@ -284,9 +306,9 @@ class ConnectionNotFoundError(ValueError):
 _LOCAL_DB_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".duckdb", ".ddb", ".parquet")
 
 
-def _looks_like_path(value: str) -> bool:
+def is_direct_connection_path(value: str) -> bool:
     """Heuristic: does *value* look like a file path rather than a connection name?"""
-    if "/" in value or os.sep in value or value.startswith("~"):
+    if "/" in value or "\\" in value or value.startswith("~"):
         return True
     return value.lower().endswith(_LOCAL_DB_SUFFIXES)
 
@@ -328,9 +350,10 @@ def resolve_connection(connection: str, db_type: str | None = None) -> dict:
     # Treat as a file path — expand ~ and infer type from extension if not provided
     expanded = _expand_user_path(connection)
     if db_type is None:
-        if expanded.endswith(".duckdb") or expanded.endswith(".ddb"):
+        lowered = expanded.lower()
+        if lowered.endswith((".duckdb", ".ddb")):
             db_type = "duckdb"
-        elif expanded.endswith(".parquet"):
+        elif lowered.endswith(".parquet"):
             # parquet_path is consumed by factory.py to register the file as a DuckDB view
             return {"type": "duckdb", "path": ":memory:", "parquet_path": expanded}
         else:
@@ -340,7 +363,7 @@ def resolve_connection(connection: str, db_type: str | None = None) -> dict:
     path = Path(expanded)
     if db_type in ("sqlite", "duckdb") and not path.exists():
         named = ", ".join(sorted(connections)) if connections else None
-        if not _looks_like_path(connection):
+        if not is_direct_connection_path(connection):
             # No path separators and no database file extension — almost
             # certainly a mistyped connection name, not a missing file.
             msg = f"Connection '{connection}' not found."

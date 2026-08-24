@@ -21,7 +21,14 @@ _mock_connect = MagicMock()
 _fake_snowflake = types.ModuleType("snowflake")
 _fake_snowflake.__path__ = []  # mark as package
 _fake_connector = types.ModuleType("snowflake.connector")
+
+
+class _FakeSnowflakeError(Exception):
+    pass
+
+
 _fake_connector.connect = _mock_connect  # type: ignore[attr-defined]
+_fake_connector.Error = _FakeSnowflakeError  # type: ignore[attr-defined]
 _fake_snowflake.connector = _fake_connector  # type: ignore[attr-defined]
 
 sys.modules.setdefault("snowflake", _fake_snowflake)
@@ -173,6 +180,24 @@ class TestSnowflakeConnection:
         connector.close()
         mock_conn.close.assert_called_once()
 
+    def test_session_context_failure_closes_connection_and_translates_error(self):
+        _mock_connect.reset_mock()
+        mock_conn = MagicMock()
+        init_cursor = MagicMock()
+        init_cursor.execute.side_effect = _FakeSnowflakeError("session unavailable")
+        mock_conn.cursor.return_value = init_cursor
+        _mock_connect.return_value = mock_conn
+
+        from querido.connectors.base import DatabaseError
+        from querido.connectors.snowflake import SnowflakeConnector
+
+        with pytest.raises(DatabaseError) as exc_info:
+            SnowflakeConnector(type="snowflake", account="x")
+
+        assert isinstance(exc_info.value.__cause__, _FakeSnowflakeError)
+        init_cursor.close.assert_called_once()
+        mock_conn.close.assert_called_once()
+
 
 # ---------------------------------------------------------------------------
 # Arrow fetch tests
@@ -203,6 +228,18 @@ class TestSnowflakeArrow:
         assert result[0] == {"id": 1, "name": "Alice", "score": 95.5}
         assert result[2]["name"] == "Carol"
         cursor.fetch_arrow_batches.assert_called_once()
+
+    def test_keyboard_interrupt_cancels_cursor_before_cleanup(self):
+        connector, mock_conn, _ = _make_connector(type="snowflake", account="x")
+        cursor = _make_mock_cursor()
+        cursor.execute.side_effect = KeyboardInterrupt
+        mock_conn.cursor.return_value = cursor
+
+        with pytest.raises(KeyboardInterrupt):
+            connector.execute("select system$wait(60)")
+
+        cursor.cancel.assert_called_once()
+        cursor.close.assert_called_once()
 
     def test_execute_arrow_returns_pyarrow_table(self):
         """execute_arrow() returns a PyArrow Table directly."""
@@ -400,10 +437,14 @@ class TestGetColumnsQualified:
     @pytest.mark.parametrize(
         ("table_ref", "expected_db_in_sql", "expected_params"),
         [
-            ("analytics.events", "TEST_DB.information_schema.columns", ("ANALYTICS", "EVENTS")),
+            (
+                "analytics.events",
+                '"TEST_DB".information_schema.columns',
+                ("ANALYTICS", "EVENTS"),
+            ),
             (
                 "other_db.staging.metrics",
-                "OTHER_DB.information_schema.columns",
+                '"OTHER_DB".information_schema.columns',
                 ("STAGING", "METRICS"),
             ),
         ],
@@ -664,12 +705,13 @@ class TestNoDefaultDatabaseSchema:
         )
         mock_conn.cursor.return_value = cursor
 
-        tables = connector.get_tables(database="MY_DB", schema="PUBLIC")
+        tables = connector.get_tables(database="my_db", schema="public")
         assert len(tables) == 1
         assert tables[0]["name"] == "ORDERS"
 
         sql_arg = cursor.execute.call_args[0][0]
-        assert "MY_DB.information_schema.tables" in sql_arg
+        assert '"MY_DB".information_schema.tables' in sql_arg
+        assert cursor.execute.call_args[0][1] == ("PUBLIC",)
 
     def test_get_table_row_counts_fails_without_defaults(self):
         """get_table_row_counts() raises helpful error when defaults are missing.
@@ -794,7 +836,7 @@ class TestCheckTableExistsQualified:
 
         # Verify get_tables was called against the right database/schema
         sql_arg = cursor.execute.call_args[0][0]
-        assert "OTHER_DB.information_schema.tables" in sql_arg
+        assert '"OTHER_DB".information_schema.tables' in sql_arg
         params = cursor.execute.call_args[0][1]
         assert params == ("STAGING",)
 

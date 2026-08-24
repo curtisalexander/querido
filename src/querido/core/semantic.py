@@ -23,12 +23,10 @@ _AGG_AVG_KEYWORDS = ("rate", "pct", "percent", "ratio", "avg", "average", "mean"
 def _fetch_error_types() -> tuple[type[Exception], ...]:
     """Exception types that should trigger the sample-value fallback path.
 
-    Connectors wrap recognized driver errors in :class:`ConnectorError`
-    subclasses, but ``wrap_driver_error`` returns ``None`` for unrecognized
-    messages (e.g. dialect syntax quirks) and the original driver exception
-    is re-raised unwrapped — so the raw driver base errors must be caught
-    too.  Driver modules are imported lazily; absent drivers can't be the
-    active connector, so their error types are simply omitted.
+    Production connectors translate driver failures to :class:`ConnectorError`,
+    while adapters and test doubles may still surface raw driver errors. Driver
+    modules are imported lazily; absent drivers can't be the active connector,
+    so their error types are simply omitted.
     """
     import sqlite3
 
@@ -121,24 +119,17 @@ def _fetch_batched(
     limit: int,
 ) -> dict[str, list[str]]:
     """Fetch sample values for all columns in a single UNION ALL query."""
-    from querido.connectors.base import quote_qualified_name
+    from querido.sql.renderer import render_template
 
-    quoted_table = quote_qualified_name(table)
-    safe_limit = int(limit)
-    # Each branch is wrapped in a subquery so the per-branch limit is legal
-    # on all dialects (SQLite rejects a bare "limit" before "union all").
-    parts = [
-        f"select * from ("
-        f"select '{col_name}' as col_name, "
-        f'cast("{col_name}" as varchar) as val '
-        f"from {quoted_table} "
-        f'where "{col_name}" is not null '
-        f'group by "{col_name}" '
-        f"limit {safe_limit})"
-        for col_name in col_names
-    ]
-    sql = " union all ".join(parts)
-    rows = connector.execute(sql)
+    sql = render_template(
+        "semantic_samples/batched",
+        connector.dialect,
+        table=table,
+        columns=col_names,
+        limit=int(limit),
+        placeholder=connector.parameter_placeholder,
+    )
+    rows = connector.execute(sql, tuple(col_names))
 
     result: dict[str, list[str]] = {name: [] for name in col_names}
     for row in rows:
@@ -156,16 +147,15 @@ def _fetch_per_column(
     limit: int,
 ) -> dict[str, list[str]]:
     """Fetch sample values one column at a time, with optional concurrency."""
-    from querido.connectors.base import quote_qualified_name
-
-    quoted_table = quote_qualified_name(table)
+    from querido.sql.renderer import render_template
 
     def _fetch_one(col_name: str) -> tuple[str, list[str]]:
-        sql = (
-            f'select distinct "{col_name}" as val '
-            f"from {quoted_table} "
-            f'where "{col_name}" is not null '
-            f"limit {int(limit)}"
+        sql = render_template(
+            "semantic_samples/per_column",
+            connector.dialect,
+            table=table,
+            column=col_name,
+            limit=int(limit),
         )
         try:
             rows = connector.execute(sql)

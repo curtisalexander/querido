@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import time
 from collections import Counter
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -15,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from querido._lock import file_lock
 from querido.core.metadata_field import (
     MACHINE_TABLE_FIELDS,
     REFRESH_PRESERVED_COLUMN_FIELDS,
@@ -49,8 +49,8 @@ def get_metadata_dir(connection: str) -> Path:
     Defaults to ``.qdo/metadata/<connection>/`` in the current directory.
     Respects ``QDO_METADATA_DIR`` env var if set.
 
-    File paths are sanitized to a safe directory name (basename without
-    extension) to avoid nested directory issues.
+    File paths use a readable stem plus a digest of their canonical path;
+    path-significant named connections use a safe opaque key.
     """
     base = _metadata_base()
     return base / _sanitize_connection_name(connection)
@@ -59,20 +59,29 @@ def get_metadata_dir(connection: str) -> Path:
 def _sanitize_connection_name(connection: str) -> str:
     """Convert a connection string to a safe directory name.
 
-    Named connections pass through unchanged. File paths include a readable
-    stem and a stable digest of their normalized absolute path.
+    Ordinary named connections pass through unchanged. File paths include a
+    readable stem and stable digest; path-significant named connections use an
+    opaque digest so they cannot escape the metadata root.
     """
     if _is_direct_path(connection):
         normalized = _normalized_path(connection)
         digest = hashlib.sha256(normalized.encode()).hexdigest()[:10]
         return f"path-{Path(connection).stem}-{digest}"
+    if not connection or connection in {".", ".."} or "/" in connection or "\\" in connection:
+        digest = hashlib.sha256(connection.encode()).hexdigest()[:10]
+        return f"named-{digest}"
     return connection
 
 
 def _is_direct_path(connection: str) -> bool:
-    return (
-        "/" in connection or "\\" in connection or connection.endswith((".db", ".duckdb", ".ddb"))
-    )
+    from querido.config import is_direct_connection_path, load_connections
+
+    if not is_direct_connection_path(connection):
+        return False
+    try:
+        return connection not in load_connections()
+    except (OSError, ValueError):
+        return True
 
 
 def _canonical_path(connection: str) -> str:
@@ -109,7 +118,7 @@ def _adopt_legacy_metadata(connection: str, base: Path, destination: Path) -> No
     if not legacy.exists() or legacy == destination:
         return
     lock = base / "_migration_locks" / f"{Path(connection).stem}.lock"
-    with _file_lock(lock):
+    with file_lock(lock):
         if not legacy.exists():
             return
         paths = sorted(legacy.glob("*.yaml"))
@@ -159,11 +168,17 @@ def _adopt_legacy_for_mutation(connection: str) -> None:
 
 def metadata_path(connection: str, table: str) -> Path:
     """Return the path to a table's metadata YAML file."""
+    from querido.connectors.base import validate_table_name
+
+    validate_table_name(table)
     return get_metadata_dir(connection) / f"{table}.yaml"
 
 
 def metadata_history_dir(connection: str, table: str) -> Path:
     """Return the history directory for a table's metadata file."""
+    from querido.connectors.base import validate_table_name
+
+    validate_table_name(table)
     safe_name = _sanitize_connection_name(connection)
     return _history_base() / safe_name / table
 
@@ -174,52 +189,14 @@ def _history_base() -> Path:
 
 
 @contextmanager
-def _file_lock(path: Path):
-    """Hold an advisory cross-process lock backed only by the standard library."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        empty = path.stat().st_size == 0
-    except FileNotFoundError:
-        empty = True
-    if empty:
-        try:
-            with path.open("ab") as initializer:
-                initializer.write(b"0")
-                initializer.flush()
-        except PermissionError:
-            if path.stat().st_size == 0:
-                raise
-    with path.open("a+b") as handle:
-        handle.seek(0)
-        if os.name == "nt":
-            import msvcrt
-
-            while True:
-                try:
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-                    break
-                except OSError:
-                    time.sleep(0.05)
-        else:
-            import fcntl
-
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            handle.seek(0)
-            if os.name == "nt":
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-
-
-@contextmanager
 def metadata_table_lock(connection: str, table: str):
     """Serialize one table's document and history mutations across processes."""
+    from querido.connectors.base import validate_table_name
+
+    validate_table_name(table)
     _adopt_legacy_for_mutation(connection)
     lock = get_metadata_dir(connection) / ".locks" / f"{table}.lock"
-    with _file_lock(lock):
+    with file_lock(lock):
         _recover_journal(connection, table)
         yield
 

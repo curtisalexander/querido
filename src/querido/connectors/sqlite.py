@@ -40,6 +40,7 @@ class SQLiteConnector:
     """
 
     dialect = "sqlite"
+    parameter_placeholder = "?"
     supports_concurrent_queries = False
 
     def __init__(
@@ -61,10 +62,7 @@ class SQLiteConnector:
                 uri = f"file:{quote(path, safe='/')}?mode={mode}"
                 self.conn = sqlite3.connect(uri, check_same_thread=check_same_thread, uri=True)
         except sqlite3.Error as exc:
-            wrapped = wrap_driver_error(exc)
-            if wrapped is not None:
-                raise wrapped from exc
-            raise
+            raise wrap_driver_error(exc) from exc
         self.conn.row_factory = sqlite3.Row
         self._columns_cache: dict[str, list[dict]] = {}
         # Optimize for read-heavy profiling workloads.  These pragmas are
@@ -77,19 +75,15 @@ class SQLiteConnector:
             cursor = self.conn.execute(sql) if params is None else self.conn.execute(sql, params)
             rows = cursor.fetchall()
         except sqlite3.Error as exc:
-            wrapped = wrap_driver_error(exc)
-            if wrapped is not None:
-                raise wrapped from exc
-            raise
+            raise wrap_driver_error(exc) from exc
         if not rows:
             return []
         return [dict(row) for row in rows]
 
     def get_tables(self, *, database: str | None = None, schema: str | None = None) -> list[dict]:
-        rows = self.execute(
-            "select name, type from sqlite_master where type in ('table', 'view') "
-            "and name not like 'sqlite_%' order by name"
-        )
+        from querido.sql.renderer import render_template
+
+        rows = self.execute(render_template("connector/tables", self.dialect))
         return [{"name": r["name"], "type": r["type"]} for r in rows]
 
     def get_columns(self, table: str) -> list[dict]:
@@ -97,10 +91,9 @@ class SQLiteConnector:
         cache_key = table.lower()
         if cache_key in self._columns_cache:
             return self._columns_cache[cache_key]
-        # PRAGMA doesn't support bind parameters, so we use an f-string here.
-        # _validate_sqlite_table above ensures the name is a safe, unqualified
-        # identifier (no dots), so pragma table_info(name) parses correctly.
-        rows = self.execute(f"pragma table_info({table})")
+        # PRAGMA doesn't support bind parameters. Validation plus identifier
+        # quoting keeps this connector bootstrap mechanism safe for reserved words.
+        rows = self.execute(f"pragma table_info({quote_qualified_name(table)})")
         primary_keys = [row for row in rows if row["pk"]]
         rowid_alias = (
             len(primary_keys) == 1 and str(primary_keys[0]["type"]).strip().upper() == "INTEGER"
@@ -128,10 +121,14 @@ class SQLiteConnector:
     def get_view_definition(self, view: str) -> str | None:
         """Return the SQL definition of a view from sqlite_master."""
         _validate_sqlite_table(view)
-        rows = self.execute(
-            "select sql from sqlite_master where type = 'view' and name = ?",
-            (view,),
+        from querido.sql.renderer import render_template
+
+        sql = render_template(
+            "connector/view_definition",
+            self.dialect,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(sql, (view,))
         if rows and rows[0]["sql"]:
             return rows[0]["sql"]
         return None
@@ -142,7 +139,9 @@ class SQLiteConnector:
         SQLite has no metadata shortcut, so this always scans the table.
         """
         _validate_sqlite_table(table)
-        rows = self.execute(f'select count(*) as cnt from "{table}"')
+        from querido.sql.renderer import render_template
+
+        rows = self.execute(render_template("count", self.dialect, table=table))
         return rows[0].get("cnt", 0) if rows else 0
 
     def get_table_row_counts(self, table_names: list[str]) -> dict[str, int]:
@@ -152,14 +151,20 @@ class SQLiteConnector:
         for name in table_names:
             _validate_sqlite_table(name)
 
+        from querido.sql.renderer import render_template
+
         result: dict[str, int] = {}
         # Batch in groups of 50 to avoid hitting SQL length limits.
         batch_size = 50
         for i in range(0, len(table_names), batch_size):
             batch = table_names[i : i + batch_size]
-            parts = [f"select '{name}' as name, count(*) as cnt from \"{name}\"" for name in batch]
-            sql = " union all ".join(parts)
-            rows = self.execute(sql)
+            sql = render_template(
+                "connector/row_counts",
+                self.dialect,
+                tables=batch,
+                placeholder=self.parameter_placeholder,
+            )
+            rows = self.execute(sql, tuple(batch))
             for row in rows:
                 result[row.get("name", "")] = row.get("cnt", 0)
         return result
@@ -173,20 +178,16 @@ class SQLiteConnector:
         _validate_sqlite_table(table)
         if sample_size <= 0:
             raise ValueError(f"sample_size must be positive, got {sample_size}")
-        qtable = quote_qualified_name(table)
-        if row_count > 0:
-            modulus = max(row_count // sample_size, 1)
-        else:
-            # Fallback: embed the count subquery when row_count is unknown.
-            return (
-                f"(select * from {qtable} where abs(random()) % "
-                f"max((select count(*) from {qtable}) / {sample_size}, 1) = 0 "
-                f"limit {sample_size}) as _sample"
-            )
-        return (
-            f"(select * from {qtable} where abs(random()) % {modulus} = 0 "
-            f"limit {sample_size}) as _sample"
-        )
+        from querido.sql.renderer import render_template
+
+        modulus = max(row_count // sample_size, 1) if row_count > 0 else None
+        return render_template(
+            "connector/sample_source",
+            self.dialect,
+            table=table,
+            sample_size=sample_size,
+            modulus=modulus,
+        ).strip()
 
     def cancel(self) -> None:
         """Interrupt a running query."""

@@ -6,7 +6,6 @@ from typing import Self
 
 from querido.connectors.base import (
     DatabaseOpenError,
-    quote_qualified_name,
     validate_table_name,
     wrap_driver_error,
 )
@@ -23,6 +22,7 @@ class DuckDBConnector:
     """
 
     dialect = "duckdb"
+    parameter_placeholder = "?"
     supports_concurrent_queries = False
 
     def __init__(self, path: str = ":memory:", *, read_only: bool | None = None) -> None:
@@ -40,10 +40,7 @@ class DuckDBConnector:
         try:
             self.conn = duckdb.connect(path, read_only=read_only)
         except duckdb.Error as exc:
-            wrapped = wrap_driver_error(exc)
-            if wrapped is not None:
-                raise wrapped from exc
-            raise
+            raise wrap_driver_error(exc) from exc
         self._columns_cache: dict[str, list[dict]] = {}
 
     def register_parquet(self, parquet_path: str) -> None:
@@ -67,10 +64,7 @@ class DuckDBConnector:
         try:
             result = self.conn.execute(sql) if params is None else self.conn.execute(sql, params)
         except duckdb.Error as exc:
-            wrapped = wrap_driver_error(exc)
-            if wrapped is not None:
-                raise wrapped from exc
-            raise
+            raise wrap_driver_error(exc) from exc
         if result.description is None:
             return []
         try:
@@ -96,19 +90,15 @@ class DuckDBConnector:
         try:
             result = self.conn.execute(sql) if params is None else self.conn.execute(sql, params)
         except duckdb.Error as exc:
-            wrapped = wrap_driver_error(exc)
-            if wrapped is not None:
-                raise wrapped from exc
-            raise
+            raise wrap_driver_error(exc) from exc
         if result.description is None:
             return pa.table({})
         return result.to_arrow_table()
 
     def get_tables(self, *, database: str | None = None, schema: str | None = None) -> list[dict]:
-        rows = self.execute(
-            "select table_name, table_type from information_schema.tables "
-            "where table_schema = 'main' order by table_name"
-        )
+        from querido.sql.renderer import render_template
+
+        rows = self.execute(render_template("connector/tables", self.dialect))
         return [
             {
                 "name": r["table_name"],
@@ -145,11 +135,14 @@ class DuckDBConnector:
     def get_table_comment(self, table: str) -> str | None:
         """Return the table comment, or None if not set."""
         validate_table_name(table)
-        rows = self.execute(
-            "select comment from duckdb_tables() "
-            "where schema_name = 'main' and lower(table_name) = lower($table_name)",
-            {"table_name": table},
+        from querido.sql.renderer import render_template
+
+        sql = render_template(
+            "connector/table_comment",
+            self.dialect,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(sql, (table,))
         if rows and rows[0]["comment"]:
             return rows[0]["comment"]
         return None
@@ -157,11 +150,14 @@ class DuckDBConnector:
     def get_view_definition(self, view: str) -> str | None:
         """Return the SQL definition of a view from duckdb_views()."""
         validate_table_name(view)
-        rows = self.execute(
-            "select sql from duckdb_views() "
-            "where schema_name = 'main' and lower(view_name) = lower($view_name)",
-            {"view_name": view},
+        from querido.sql.renderer import render_template
+
+        sql = render_template(
+            "connector/view_definition",
+            self.dialect,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(sql, (view,))
         if rows and rows[0]["sql"]:
             return rows[0]["sql"]
         return None
@@ -173,15 +169,18 @@ class DuckDBConnector:
         to ``SELECT COUNT(*)`` for views or when metadata is unavailable.
         """
         validate_table_name(table)
-        rows = self.execute(
-            "select estimated_size from duckdb_tables() "
-            "where schema_name = 'main' and lower(table_name) = lower($table_name)",
-            {"table_name": table},
+        from querido.sql.renderer import render_template
+
+        metadata_sql = render_template(
+            "connector/row_count",
+            self.dialect,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(metadata_sql, (table,))
         if rows:
             return rows[0].get("estimated_size", 0)
         # Fallback for views or if metadata is unavailable
-        rows = self.execute(f'select count(*) as cnt from "{table}"')
+        rows = self.execute(render_template("count", self.dialect, table=table))
         return rows[0].get("cnt", 0) if rows else 0
 
     def get_table_row_counts(self, table_names: list[str]) -> dict[str, int]:
@@ -193,9 +192,9 @@ class DuckDBConnector:
         """
         if not table_names:
             return {}
-        rows = self.execute(
-            "select table_name, estimated_size from duckdb_tables() where schema_name = 'main'"
-        )
+        from querido.sql.renderer import render_template
+
+        rows = self.execute(render_template("connector/row_counts", self.dialect))
         metadata = {r.get("table_name", "").lower(): r.get("estimated_size", 0) for r in rows}
 
         result: dict[str, int] = {}
@@ -215,11 +214,16 @@ class DuckDBConnector:
         validate_table_name(table)
         if sample_size <= 0:
             raise ValueError(f"sample_size must be positive, got {sample_size}")
-        qtable = quote_qualified_name(table)
-        if row_count > 10_000_000:
-            pct = max(sample_size / row_count * 100, 0.01)
-            return f"(select * from {qtable} using sample {pct:.4f} percent (system)) as _sample"
-        return f"(select * from {qtable} using sample {sample_size}) as _sample"
+        from querido.sql.renderer import render_template
+
+        pct = max(sample_size / row_count * 100, 0.01) if row_count > 10_000_000 else None
+        return render_template(
+            "connector/sample_source",
+            self.dialect,
+            table=table,
+            sample_size=sample_size,
+            percent=pct,
+        ).strip()
 
     def cancel(self) -> None:
         """Interrupt a running query."""

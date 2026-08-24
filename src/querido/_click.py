@@ -11,10 +11,11 @@ module so a future vendoring move is a one-line fix here.
 
 from __future__ import annotations
 
-from typer._click import Command, Context, HelpFormatter, Parameter
+from typer._click import ClickException, Command, Context, HelpFormatter, Parameter
 from typer._click.globals import get_current_context
 
 __all__ = [
+    "ClickException",
     "Command",
     "Context",
     "HelpFormatter",

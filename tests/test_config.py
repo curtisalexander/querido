@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import pytest
 
 from querido.config import load_connections, resolve_connection, save_connections
@@ -25,6 +28,14 @@ def test_connections_refuse_newer_schema_version(tmp_path):
         load_connections(tmp_path)
 
 
+def test_connections_preserve_existing_path_like_names(tmp_path):
+    (tmp_path / "connections.toml").write_text(
+        '[connections."../warehouse"]\ntype = "sqlite"\npath = "warehouse.db"\n'
+    )
+
+    assert load_connections(tmp_path)["../warehouse"]["type"] == "sqlite"
+
+
 def test_save_connections_preserves_top_level_fields(tmp_path):
     (tmp_path / "connections.toml").write_text(
         'note = "keep me"\n[connections.old]\ntype = "sqlite"\npath = "old.db"\n'
@@ -36,6 +47,37 @@ def test_save_connections_preserves_top_level_fields(tmp_path):
     assert 'note = "keep me"' in content
     assert "schema_version = 1" in content
     assert "[connections.new]" in content
+
+
+def test_concurrent_connection_updates_preserve_both_writes(tmp_path):
+    code = """
+import sys
+import time
+from pathlib import Path
+from querido.config import update_connections
+
+config_dir = Path(sys.argv[1])
+name = sys.argv[2]
+
+def add(connections):
+    connections[name] = {"type": "sqlite", "path": f"{name}.db"}
+    time.sleep(0.2)
+
+update_connections(add, config_dir)
+"""
+    processes = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(tmp_path), name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for name in ("first", "second")
+    ]
+    results = [process.communicate(timeout=10) for process in processes]
+
+    assert [process.returncode for process in processes] == [0, 0], results
+    assert set(load_connections(tmp_path)) == {"first", "second"}
 
 
 def test_resolve_connection_as_path(tmp_path):
@@ -51,6 +93,22 @@ def test_resolve_connection_duckdb_extension(tmp_path):
     db_file.touch()
     config = resolve_connection(str(db_file))
     assert config["type"] == "duckdb"
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_key"),
+    [("analytics.DUCKDB", "path"), ("events.PARQUET", "parquet_path")],
+)
+def test_resolve_connection_extensions_are_case_insensitive(
+    tmp_path, filename: str, expected_key: str
+) -> None:
+    db_file = tmp_path / filename
+    db_file.touch()
+
+    config = resolve_connection(str(db_file))
+
+    assert config["type"] == "duckdb"
+    assert config[expected_key] == str(db_file)
 
 
 def test_resolve_connection_explicit_db_type(tmp_path):

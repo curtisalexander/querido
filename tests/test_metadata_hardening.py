@@ -38,6 +38,48 @@ def test_direct_paths_with_same_stem_and_named_connection_are_isolated(
     assert get_metadata_dir("shop").name == "shop"
 
 
+@pytest.mark.parametrize("filename", ["shop.sqlite", "shop.sqlite3", "shop.parquet"])
+def test_bare_local_file_names_use_canonical_path_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    assert get_metadata_dir(filename).name.startswith("path-shop-")
+
+
+def test_metadata_paths_encode_path_significant_named_connections(
+    tmp_path: Path, monkeypatch
+) -> None:
+    metadata_root = tmp_path / "metadata"
+    config_root = tmp_path / "config"
+    config_root.mkdir()
+    (config_root / "connections.toml").write_text(
+        '[connections."../warehouse"]\ntype = "sqlite"\npath = "warehouse.db"\n'
+    )
+    monkeypatch.setenv("QDO_METADATA_DIR", str(metadata_root))
+    monkeypatch.setenv("QDO_CONFIG", str(config_root))
+
+    storage = get_metadata_dir("../warehouse")
+    assert storage.parent == metadata_root
+    assert storage.name.startswith("named-")
+    with pytest.raises(ValueError, match="Invalid table name"):
+        metadata_path("named", "../orders")
+
+
+def test_path_like_named_connection_takes_precedence_over_direct_path_identity(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_root = tmp_path / "config"
+    config_root.mkdir()
+    (config_root / "connections.toml").write_text(
+        '[connections."warehouse.db"]\ntype = "sqlite"\npath = "/data/warehouse.db"\n'
+    )
+    monkeypatch.setenv("QDO_CONFIG", str(config_root))
+    monkeypatch.chdir(tmp_path)
+
+    assert get_metadata_dir("warehouse.db").name == "warehouse.db"
+
+
 def test_legacy_direct_path_metadata_is_adopted_only_for_matching_identity(
     tmp_path: Path, monkeypatch
 ) -> None:

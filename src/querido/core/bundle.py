@@ -76,6 +76,8 @@ def _check_format_version(manifest: dict) -> None:
 
 def _read_manifest(root: Path) -> dict:
     """Read and validate the manifest shared by every bundle operation."""
+    from querido.connectors.base import validate_table_name
+
     manifest = _read_yaml(root / "manifest.yaml")
     if not isinstance(manifest, dict):
         raise ValueError("Bundle manifest.yaml must contain a mapping.")
@@ -87,6 +89,11 @@ def _read_manifest(root: Path) -> dict:
     for key in ("tables", "column_sets"):
         if not all(isinstance(entry, dict) for entry in manifest.get(key, [])):
             raise ValueError(f"Bundle manifest entries under {key!r} must be mappings.")
+    for entry in manifest.get("tables", []):
+        name = entry.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError("Bundle manifest table entries require a non-empty string 'name'.")
+        validate_table_name(name)
     return manifest
 
 

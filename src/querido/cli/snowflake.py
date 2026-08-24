@@ -202,18 +202,20 @@ def _query_lineage(
 
     validate_object_name(object_name)
 
-    # Validate allowlists here (not just in the caller) since these values
-    # are interpolated directly into SQL.
+    # Validate allowlists here as defense in depth even though values are bound.
     if direction not in ("upstream", "downstream"):
         raise ValueError(f"Invalid direction: {direction!r}")
     if domain not in ("table", "column"):
         raise ValueError(f"Invalid domain: {domain!r}")
 
-    sql = (
-        f"select * from table("
-        f"snowflake.core.get_lineage('{object_name}', '{domain}', '{direction}', {depth})"
-        f")"
+    from querido.sql.renderer import render_template
+
+    sql = render_template(
+        "lineage",
+        connector.dialect,
+        placeholder=connector.parameter_placeholder,
     )
+    params = (object_name, domain, direction, depth)
 
     from querido.cli._context import maybe_show_sql
     from querido.cli._errors import set_last_sql
@@ -221,4 +223,4 @@ def _query_lineage(
     maybe_show_sql(sql)
     set_last_sql(sql)
 
-    return connector.execute(sql)
+    return connector.execute(sql, params)

@@ -301,11 +301,11 @@ Question: <your question>
 Requirements:
 - Use lowercase SQL keywords
 - Handle nullable columns per null_pct in metadata
-- Use only values from valid_values fields in WHERE/IN clauses
+- Treat plain or confidence-1.0 valid_values as approved filter values; lower-confidence values are observations to verify
 - Respect pii: true columns (do not expose in output unless asked)
 ```
 
-The metadata tells the agent what schema alone cannot: valid enum values for filters, which columns are nullable, business meaning, ownership, and PII flags. Read it before writing nontrivial SQL.
+The metadata tells the agent what schema alone cannot: observed or approved enum values, which columns are nullable, business meaning, ownership, and PII flags. Read it before writing nontrivial SQL, and distinguish observations from approved policy.
 
 ## SQL generation
 

@@ -3,9 +3,7 @@
 import sqlite3
 from pathlib import Path
 
-import pytest
-
-from querido.core.runner import QueryCancelled, run_cancellable
+from querido.cli._progress import QueryCancelled
 
 # ---------------------------------------------------------------------------
 # QueryCancelled exception
@@ -17,28 +15,6 @@ def test_query_cancelled_is_keyboard_interrupt():
     assert isinstance(exc, KeyboardInterrupt)
     assert exc.elapsed == 2.5
     assert "2.5s" in str(exc)
-
-
-# ---------------------------------------------------------------------------
-# run_cancellable — happy path
-# ---------------------------------------------------------------------------
-
-
-def test_run_cancellable_returns_result_and_elapsed():
-    def slow_add(a, b):
-        return a + b
-
-    result, elapsed = run_cancellable(slow_add, 1, 2)
-    assert result == 3
-    assert elapsed >= 0
-
-
-def test_run_cancellable_propagates_exception():
-    def boom():
-        raise ValueError("test error")
-
-    with pytest.raises(ValueError, match="test error"):
-        run_cancellable(boom)
 
 
 # ---------------------------------------------------------------------------

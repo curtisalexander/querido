@@ -36,7 +36,7 @@ own query execution.
                ▲
 ┌──────────────┴───────────────┐
 │ persistence infrastructure  │
-│ config.py · cache.py         │
+│ config.py · cache.py · lock  │
 └──────────────────────────────┘
 ```
 
@@ -47,8 +47,9 @@ The intended dependency direction is downward:
 - `output/` may use small canonical core read models, but must not execute
   queries or make product decisions.
 - `cli/` is the composition boundary and may import every lower layer.
-- `config.py` and `cache.py` own durable application persistence. They may
-  depend on the connector protocol, but never on `cli/`, `core/`, or `output/`.
+- `config.py`, `cache.py`, and `_lock.py` own durable application persistence.
+  They may depend on the connector protocol, but never on `cli/`, `core/`, or
+  `output/`.
 - `tui/` is a secondary front end over core/connectors; `tutorial/` drives the
   public CLI learning path.
 
@@ -66,7 +67,8 @@ src/querido/
 ├── tui/          optional Textual interface
 ├── tutorial/     built-in guided datasets and lessons
 ├── agent_docs/   package location populated from integrations/ at build time
-├── config.py     versioned connection and column-set persistence infrastructure
+├── config.py     versioned, lock-serialized connection and column-set persistence
+├── _lock.py      cross-platform advisory file-lock infrastructure
 └── cache.py      versioned local SQLite cache infrastructure
 
 integrations/     canonical agent instructions packaged into the wheel
@@ -124,11 +126,13 @@ query plan, estimate, and execution paths.
 
 Core operations accept connectors and plain typed values, return dict-like
 results, and do not know about Typer, Rich, process exit, connector factories,
-or named-connection resolution. Core may read domain files and cache snapshots
-through persistence infrastructure, but the CLI owns connector lifecycles and
-configuration writes. Safety checks are defense-in-depth: the CLI validates for
-good errors, while any core operation that interpolates identifiers or executes
-arbitrary SQL validates again so it is safe when called internally.
+or connector-config resolution. Core may read domain files and cache snapshots
+through persistence infrastructure; metadata storage may consult the versioned
+connection store only to distinguish a configured identity from a direct path.
+The CLI still owns connector lifecycles and configuration writes. Safety checks
+are defense-in-depth: the CLI validates for good errors, while any core
+operation that interpolates identifiers or executes arbitrary SQL validates
+again so it is safe when called internally.
 
 `core/next_steps/` owns deterministic exploration suggestions. CLI modules may
 supply runtime values such as connection and table names; product policy about
@@ -141,6 +145,7 @@ quoting helpers, and typed connector errors. Every connector:
 
 - supports context-manager use;
 - exposes the full protocol even when a feature is unsupported;
+- declares its driver `parameter_placeholder` (`?` or `%s`);
 - documents case normalization and deterministic cache keys;
 - translates driver exceptions at its boundary;
 - imports optional drivers lazily.
@@ -150,13 +155,39 @@ DuckDB and Snowflake can use the Arrow fast path; SQLite returns dictionaries.
 Snowflake supports concurrent profile queries, while SQLite and DuckDB remain
 serial.
 
+Cancellation follows the same ownership boundary: CLI `query_status()` handles
+interrupt presentation and invokes `Connector.cancel()` on the connector used
+in the calling thread. There is no generic threaded query runner; moving SQLite
+work onto such a runner would violate its default thread-affinity contract.
+
 ### SQL boundary
 
-Database queries live under `sql/templates/`. The renderer selects a dialect
-template and falls back to `common.sql`. Identifiers are validated and quoted
-before interpolation; data values use driver parameters. Backend catalog calls
-such as SQLite `pragma table_info` and Snowflake `information_schema` queries
-remain inside connectors because their mechanisms are backend-specific.
+SQL that qdo constructs and executes against a user's database lives under
+`sql/templates/`. The renderer tries `<operation>/<dialect>.sql` first and then
+falls back to `<operation>/common.sql`. Identifiers are validated before
+rendering and quoted per segment by `quote_ident`; only validated identifiers,
+qdo-generated SQL structure, and bounded structural values are interpolated.
+Runtime data uses driver parameters, with each connector exposing
+`parameter_placeholder` for templates that emit a variable placeholder list.
+
+Python composition remains deliberate at these seams:
+
+- `query`, `export`, `explain`, and `assert` compose or execute user-authored
+  SQL rather than qdo-owned queries;
+- the TUI adds validated read-only filters to a preview query;
+- SQL scaffolds, semantic-view DDL, and `next_steps` SQL are output artifacts or
+  suggestions that qdo does not execute;
+- `cache.py` owns its app-local SQLite schema and CRUD, and `tutorial/data.py`
+  owns deterministic tutorial-database bootstrap SQL.
+
+Backend-specific bootstrap/discovery remains connector-local where templating
+would obscure the driver mechanism: SQLite connection pragmas plus
+`get_columns()` (`pragma table_info` / `pragma_table_list`), DuckDB Parquet view
+registration plus `get_columns()` (`duckdb_columns()`), and Snowflake session
+context lookup plus `get_columns()` (`information_schema.columns`). Ordinary
+table discovery, comments, view definitions, row counts, sample sources,
+function catalogs, connection probes, quality scans, semantic sample reads, and
+Snowflake lineage all use templates.
 
 ### Output boundary
 
@@ -170,6 +201,16 @@ single output fork:
 
 Progress and diagnostics go to stderr. Results go to stdout. Reports are
 single-file artifacts rendered by `output/report_html.py`.
+
+### Persistence boundary
+
+Metadata, connection, and column-set writes are atomic and serialize their full
+read-modify-write transactions through `_lock.py`. Validation happens before
+storage paths are constructed. Named connection keys use path-safe storage
+encoding and take precedence over direct-path heuristics; direct SQLite,
+DuckDB, and Parquet filenames are normalized to canonical file identities so
+the same database cannot acquire multiple metadata roots through equivalent
+spellings.
 
 ## Primary flows
 
@@ -211,8 +252,9 @@ beside it. There is no daemon. Session SQL can be reused by `query --from` and
 Workflows are YAML files executed as qdo subprocesses. Their boundary is
 intentionally separate from core operations: they orchestrate the public CLI,
 which keeps workflows honest about what users and agents can invoke. The schema
-and recovery behavior remain experimental. Both top-level CLI groups are absent
-unless `QDO_EXPERIMENTAL=1`; no compatibility promise applies before 1.0.
+and recovery behavior remain experimental. Both top-level CLI groups and the
+`report session` leaf are absent unless `QDO_EXPERIMENTAL=1`; no compatibility
+promise applies before 1.0.
 
 ## Pay for what you use
 

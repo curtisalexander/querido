@@ -3,11 +3,13 @@
 import json
 import sqlite3
 from pathlib import Path
+from typing import cast
 
 import pytest
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.connectors.base import Connector
 
 runner = CliRunner()
 
@@ -402,6 +404,34 @@ class TestLineageCLI:
         assert result.exit_code != 0
         payload = json.loads(result.output)
         assert payload["code"] == "LINEAGE_DOMAIN_INVALID"
+
+
+def test_lineage_runtime_values_are_driver_bound() -> None:
+    """GET_LINEAGE inputs must remain parameters rather than SQL literals."""
+    from querido.cli.snowflake import _query_lineage
+
+    calls: list[tuple[str, tuple | None]] = []
+
+    class FakeConnector:
+        dialect = "snowflake"
+        parameter_placeholder = "%s"
+
+        def execute(self, sql: str, params: dict | tuple | None = None) -> list[dict]:
+            calls.append((sql, cast(tuple | None, params)))
+            return [{"source": "ANALYTICS.PUBLIC.ORDERS"}]
+
+    rows = _query_lineage(
+        cast(Connector, FakeConnector()),
+        "ANALYTICS.PUBLIC.ORDERS",
+        "downstream",
+        "table",
+        4,
+    )
+
+    assert rows == [{"source": "ANALYTICS.PUBLIC.ORDERS"}]
+    assert calls[0][1] == ("ANALYTICS.PUBLIC.ORDERS", "table", "downstream", 4)
+    assert calls[0][0].count("%s") == 4
+    assert "ANALYTICS.PUBLIC.ORDERS" not in calls[0][0]
 
 
 # ---------------------------------------------------------------------------

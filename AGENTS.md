@@ -92,7 +92,21 @@ Every backend implements the `Connector` protocol in `connectors/base.py` and su
 
 ### 7. SQL templates, not string literals
 
-All database queries live in `.sql` files under `src/querido/sql/templates/` and are rendered with Jinja2. Exception: connector `get_columns()` methods, which use backend-specific mechanisms (`PRAGMA`, `information_schema`, `duckdb_columns()`). See `docs/ARCHITECTURE.md` for the renderer's dialect-fallback rules.
+SQL that qdo constructs and executes against a user's database lives in `.sql`
+files under `src/querido/sql/templates/` and is rendered with Jinja2. Validate
+identifiers before rendering; interpolate only validated identifiers,
+qdo-generated SQL structure, and bounded structural values, and pass runtime
+data through driver parameters. Connectors expose `parameter_placeholder` (`?`
+or `%s`) for templates that build a variable number of placeholders.
+
+Deliberate Python-composition boundaries are wrappers around user-authored SQL
+(`query`, `export`, `explain`, and `assert`), validated read-only TUI filters,
+generated SQL artifacts and next-step suggestions that qdo does not execute,
+and app-local cache/tutorial bootstrap SQL. Narrow connector-local mechanisms
+also remain inline: SQLite connection pragmas and `get_columns()` discovery,
+DuckDB Parquet registration and `get_columns()` discovery, and Snowflake session
+context and `get_columns()` discovery. See `docs/ARCHITECTURE.md` for ownership
+and the renderer's dialect-fallback rules.
 
 ### 8. Preserve CLI surface
 

@@ -62,6 +62,17 @@ is `qdo`.
 - Internal layering: the `-f/--format` argv hoist moved to `querido._argv`
   and the root-context format lookup to `querido._runtime`, so `core/` and
   `output/` no longer import from `cli/`.
+- qdo-owned SQL executed against user databases now consistently lives in
+  dialect-aware `.sql` templates. Runtime data, including quality allowlists,
+  semantic sample labels, Snowflake catalog schemas, and lineage arguments, is
+  driver-bound rather than interpolated; deliberate composition and
+  connector-bootstrap exceptions are documented as architecture boundaries.
+- Connection and column-set updates now serialize their complete
+  read-modify-write transactions with the same cross-platform file lock used by
+  metadata, so concurrent agents cannot silently overwrite one another.
+- The dependency lock was refreshed with the repository's seven-day
+  supply-chain quarantine. Both the full locked graph and a clean all-extras
+  resolution from the built wheel audit with zero known vulnerabilities.
 - The sdist no longer ships internal process docs (PLAN, IDEAS,
   archived planning and review documents).
 
@@ -69,6 +80,9 @@ is `qdo`.
 
 - **`qdo pivot`** — use explicit `group by` SQL with `qdo query`. Removing the
   restricted aggregation mini-language leaves one composable query path.
+- The unused generic threaded query runner. CLI cancellation remains owned by
+  `query_status()` and connector `cancel()` implementations, without moving
+  SQLite work across its thread-affinity boundary.
 
 ### Fixed
 
@@ -96,6 +110,22 @@ full. Highlights:
   errors return `CONNECTION_NOT_FOUND` with a correct hint.
 - Identifier quoting hardened for schema-qualified and quoted names;
   Snowflake concurrent-query cancellation covers all active cursors.
+- JSON mode now preserves its structured error contract for option and argument
+  parser failures as well as runtime failures, including when selected through
+  `QDO_FORMAT=json`.
+- Experimental session reports are hidden and rejected unless
+  `QDO_EXPERIMENTAL=1`; the canonical agent instructions now distinguish
+  approved values from lower-confidence observations that still need
+  verification.
+- Configured connection names now take precedence over direct-path heuristics,
+  while bare local SQLite, DuckDB, and Parquet filenames share one canonical
+  identity across config and metadata. Metadata and bundle storage boundaries
+  encode path-significant connection names and reject invalid table identifiers
+  before constructing paths.
+- SQLite, DuckDB, and Snowflake consistently translate unclassified driver
+  failures into typed connector errors. Snowflake now closes connections when
+  post-connect initialization fails and cancels an interrupted cursor before
+  cleanup.
 - Migrated to typer 0.26+ (`typer>=0.26`), which vendors its own click fork
   and drops the standalone `click` dependency. qdo previously imported click
   directly and relied on typer providing it transitively, so a fresh install

@@ -3,11 +3,35 @@
 from __future__ import annotations
 
 import typer
+from typer.core import TyperGroup
 
 from querido.cli._errors import friendly_errors
 from querido.cli._options import conn_opt, dbtype_opt, table_opt
 
-app = typer.Typer(help="Generate single-file HTML reports.")
+
+class _ReportGroup(TyperGroup):
+    """Expose session reports only when the session surface is enabled."""
+
+    def list_commands(self, ctx):
+        commands = super().list_commands(ctx)
+        from querido._experimental import experimental_enabled
+
+        return (
+            commands
+            if experimental_enabled()
+            else [name for name in commands if name != "session"]
+        )
+
+    def get_command(self, ctx, cmd_name):
+        if cmd_name == "session":
+            from querido._experimental import experimental_enabled
+
+            if not experimental_enabled():
+                return None
+        return super().get_command(ctx, cmd_name)
+
+
+app = typer.Typer(help="Generate single-file HTML reports.", cls=_ReportGroup)
 
 
 @app.command("table")

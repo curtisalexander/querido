@@ -207,11 +207,11 @@ def test_sqlite_missing_column_raises_column_not_found(sqlite_path: str):
         conn.execute("select nonexistent_col from users")
 
 
-def test_wrap_driver_error_unclassified_returns_none():
-    """Unrecognized driver messages leave the exception alone for un-wrapped re-raise."""
-    from querido.connectors.base import wrap_driver_error
+def test_wrap_driver_error_unclassified_uses_generic_database_error():
+    """Every driver failure crosses the connector boundary as a typed error."""
+    from querido.connectors.base import DatabaseError, wrap_driver_error
 
-    assert wrap_driver_error(Exception("syntax error at line 1")) is None
+    assert isinstance(wrap_driver_error(Exception("syntax error at line 1")), DatabaseError)
 
 
 def test_wrap_driver_error_column_not_misclassified_as_table():

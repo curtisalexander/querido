@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from contextlib import suppress
 from typing import Self
 
 
@@ -16,6 +17,7 @@ class SnowflakeConnector:
     """
 
     dialect = "snowflake"
+    parameter_placeholder = "%s"
     supports_concurrent_queries = True
 
     def __init__(self, **kwargs: object) -> None:
@@ -86,49 +88,49 @@ class SnowflakeConnector:
         try:
             self.conn = snowflake.connector.connect(**kwargs)
         except snowflake.connector.Error as exc:
-            wrapped = wrap_driver_error(exc)
-            if wrapped is not None:
-                raise wrapped from exc
-            raise
-        # ``supports_concurrent_queries`` is True, so profiling/template runs
-        # issue per-column queries in parallel threads.  Track every in-flight
-        # cursor in a set guarded by a lock so ``cancel()`` can best-effort
-        # cancel all of them rather than whichever thread happened to win the
-        # single-slot race.
-        self._active_cursors: set[object] = set()
-        self._active_cursors_lock = threading.Lock()
-        self._columns_cache: dict[str, list[dict]] = {}
-
-        # Use config values when available; fall back to querying the session
-        # for any that are missing (needed for connections.toml where db/schema
-        # are set externally, or partial configs with only one of the two).
-        self._database: str = cfg_database
-        self._schema: str = cfg_schema
-        if not self._database or not self._schema:
-            cursor = self.conn.cursor()
-            try:
-                cursor.execute("select current_database(), current_schema()")
-                row = cursor.fetchone()
-                if not self._database:
-                    self._database = row[0] if row and row[0] else ""
-                if not self._schema:
-                    self._schema = row[1] if row and row[1] else ""
-            finally:
-                cursor.close()
-
-        # Validate that database/schema are safe for SQL interpolation when set.
-        # These values are used in f-string SQL (e.g. {db}.information_schema)
-        # so they must match the safe identifier pattern.  They may be empty if
-        # the user intends to always supply fully-qualified table names.
-        from querido.connectors.base import validate_object_name
+            raise wrap_driver_error(exc) from exc
 
         try:
+            # ``supports_concurrent_queries`` is True, so profiling/template runs
+            # issue per-column queries in parallel threads.  Track every in-flight
+            # cursor in a set guarded by a lock so ``cancel()`` can best-effort
+            # cancel all of them rather than whichever thread happened to win the
+            # single-slot race.
+            self._active_cursors: set[object] = set()
+            self._active_cursors_lock = threading.Lock()
+            self._columns_cache: dict[str, list[dict]] = {}
+
+            # Use config values when available; fall back to querying the session
+            # for any that are missing (needed for connections.toml where db/schema
+            # are set externally, or partial configs with only one of the two).
+            self._database: str = cfg_database
+            self._schema: str = cfg_schema
+            if not self._database or not self._schema:
+                cursor = self.conn.cursor()
+                try:
+                    cursor.execute("select current_database(), current_schema()")
+                    row = cursor.fetchone()
+                    if not self._database:
+                        self._database = row[0] if row and row[0] else ""
+                    if not self._schema:
+                        self._schema = row[1] if row and row[1] else ""
+                finally:
+                    cursor.close()
+
+            # Validate database/schema before they reach information_schema SQL.
+            from querido.connectors.base import validate_object_name
+
             if self._database:
                 validate_object_name(self._database)
             if self._schema:
                 validate_object_name(self._schema)
-        except ValueError:
-            self.conn.close()
+        except snowflake.connector.Error as exc:
+            with suppress(Exception):
+                self.conn.close()
+            raise wrap_driver_error(exc) from exc
+        except BaseException:
+            with suppress(Exception):
+                self.conn.close()
             raise
 
     def execute(self, sql: str, params: dict | tuple | None = None) -> list[dict]:
@@ -143,16 +145,17 @@ class SnowflakeConnector:
             try:
                 cursor.execute(sql, params)
             except snowflake.connector.Error as exc:
-                wrapped = wrap_driver_error(exc)
-                if wrapped is not None:
-                    raise wrapped from exc
-                raise
+                raise wrap_driver_error(exc) from exc
             if cursor.description is None:
                 return []
             try:
                 return self._fetch_arrow(cursor)
             except (ImportError, NotImplementedError, RuntimeError):
                 return self._fetch_standard(cursor)
+        except KeyboardInterrupt:
+            with suppress(Exception):
+                cursor.cancel()
+            raise
         finally:
             with self._active_cursors_lock:
                 self._active_cursors.discard(cursor)
@@ -172,10 +175,7 @@ class SnowflakeConnector:
             try:
                 cursor.execute(sql, params)
             except snowflake.connector.Error as exc:
-                wrapped = wrap_driver_error(exc)
-                if wrapped is not None:
-                    raise wrapped from exc
-                raise
+                raise wrap_driver_error(exc) from exc
             if cursor.description is None:
                 return pa.table({})
             batches = list(cursor.fetch_arrow_batches())
@@ -183,6 +183,10 @@ class SnowflakeConnector:
                 return pa.table({})
             table = pa.concat_tables(batches)
             return table.rename_columns([c.lower() for c in table.column_names])
+        except KeyboardInterrupt:
+            with suppress(Exception):
+                cursor.cancel()
+            raise
         finally:
             with self._active_cursors_lock:
                 self._active_cursors.discard(cursor)
@@ -248,8 +252,8 @@ class SnowflakeConnector:
         """
         from querido.connectors.base import validate_object_name
 
-        db = database or self._database
-        sch = schema or self._schema
+        db = str(database or self._database).upper()
+        sch = str(schema or self._schema).upper()
         if not db or not sch:
             missing = []
             if not db:
@@ -264,11 +268,15 @@ class SnowflakeConnector:
         validate_object_name(db)
         validate_object_name(sch)
 
-        rows = self.execute(
-            f"select table_name, table_type from {db}.information_schema.tables "
-            f"where table_schema = %s order by table_name",
-            (sch,),
+        from querido.sql.renderer import render_template
+
+        sql = render_template(
+            "connector/tables",
+            self.dialect,
+            database=db,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(sql, (sch,))
         return [
             {
                 "name": r["table_name"],
@@ -282,9 +290,12 @@ class SnowflakeConnector:
         cache_key = f"{database}.{schema}.{tbl}"
         if cache_key in self._columns_cache:
             return self._columns_cache[cache_key]
+        from querido.connectors.base import quote_qualified_name
+
+        quoted_database = quote_qualified_name(database)
         rows = self.execute(
-            f"select column_name, data_type, is_nullable, column_default, comment "
-            f"from {database}.information_schema.columns "
+            "select column_name, data_type, is_nullable, column_default, comment "
+            f"from {quoted_database}.information_schema.columns "
             f"where table_schema = %s and table_name = %s "
             f"order by ordinal_position",
             (schema, tbl),
@@ -306,11 +317,15 @@ class SnowflakeConnector:
     def get_table_comment(self, table: str) -> str | None:
         """Return the table comment from Snowflake, or None if not set."""
         database, schema, tbl = self._resolve_table(table)
-        rows = self.execute(
-            f"select comment from {database}.information_schema.tables "
-            f"where table_schema = %s and table_name = %s",
-            (schema, tbl),
+        from querido.sql.renderer import render_template
+
+        sql = render_template(
+            "connector/table_comment",
+            self.dialect,
+            database=database,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(sql, (schema, tbl))
         if rows and rows[0].get("comment"):
             return rows[0]["comment"]
         return None
@@ -318,11 +333,15 @@ class SnowflakeConnector:
     def get_view_definition(self, view: str) -> str | None:
         """Return the SQL definition of a view from information_schema.views."""
         database, schema, tbl = self._resolve_table(view)
-        rows = self.execute(
-            f"select view_definition from {database}.information_schema.views "
-            f"where table_schema = %s and table_name = %s",
-            (schema, tbl),
+        from querido.sql.renderer import render_template
+
+        sql = render_template(
+            "connector/view_definition",
+            self.dialect,
+            database=database,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(sql, (schema, tbl))
         if rows and rows[0].get("view_definition"):
             return rows[0]["view_definition"]
         return None
@@ -337,16 +356,20 @@ class SnowflakeConnector:
         connector does.
         """
         database, schema, tbl = self._resolve_table(table)
-        rows = self.execute(
-            f"select row_count from {database}.information_schema.tables "
-            f"where table_schema = %s and table_name = %s",
-            (schema, tbl),
+        from querido.sql.renderer import render_template
+
+        metadata_sql = render_template(
+            "connector/row_count",
+            self.dialect,
+            database=database,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(metadata_sql, (schema, tbl))
         if rows and rows[0].get("row_count") is not None:
             return rows[0].get("row_count", 0)
         # View / external table / unstatted object — metadata has no count.
-        qualified = f'"{database}"."{schema}"."{tbl}"'
-        counted = self.execute(f"select count(*) as cnt from {qualified}")
+        table_name = f"{database}.{schema}.{tbl}"
+        counted = self.execute(render_template("count", self.dialect, table=table_name))
         return counted[0].get("cnt", 0) if counted else 0
 
     def get_table_row_counts(self, table_names: list[str]) -> dict[str, int]:
@@ -374,11 +397,15 @@ class SnowflakeConnector:
             )
         validate_object_name(db)
         validate_object_name(sch)
-        rows = self.execute(
-            f"select table_name, row_count from {db}.information_schema.tables "
-            f"where table_schema = %s",
-            (sch,),
+        from querido.sql.renderer import render_template
+
+        sql = render_template(
+            "connector/row_counts",
+            self.dialect,
+            database=db,
+            placeholder=self.parameter_placeholder,
         )
+        rows = self.execute(sql, (sch,))
         # Preserve NULL (don't coerce to 0): ``row_count`` is NULL for views, so
         # a 0 here would be indistinguishable from a genuinely empty table.
         metadata = {r.get("table_name", ""): r.get("row_count") for r in rows}
@@ -411,11 +438,17 @@ class SnowflakeConnector:
         if sample_size <= 0:
             raise ValueError(f"sample_size must be positive, got {sample_size}")
         database, schema, tbl = self._resolve_table(table)
-        qualified = f'"{database}"."{schema}"."{tbl}"'
-        if row_count > 10_000_000:
-            pct = max(sample_size / row_count * 100, 0.01)
-            return f"(select * from {qualified} sample bernoulli ({pct:.4f})) as _sample"
-        return f"(select * from {qualified} sample ({sample_size} rows)) as _sample"
+        from querido.sql.renderer import render_template
+
+        table_name = f"{database}.{schema}.{tbl}"
+        pct = max(sample_size / row_count * 100, 0.01) if row_count > 10_000_000 else None
+        return render_template(
+            "connector/sample_source",
+            self.dialect,
+            table=table_name,
+            sample_size=sample_size,
+            percent=pct,
+        ).strip()
 
     def cancel(self) -> None:
         """Best-effort cancel every in-flight query on this connection.

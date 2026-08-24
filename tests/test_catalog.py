@@ -1,10 +1,12 @@
 import json
 import sqlite3
 from pathlib import Path
+from typing import cast
 
 from typer.testing import CliRunner
 
 from querido.cli.main import app
+from querido.connectors.base import Connector
 from querido.core.metadata import metadata_path
 
 runner = CliRunner()
@@ -134,6 +136,31 @@ def test_catalog_functions_duckdb_pattern_filters(duckdb_path: str):
     assert payload["supported"] is True
     assert payload["function_count"] >= 1
     assert all("lower" in entry["name"].lower() for entry in payload["functions"])
+
+
+def test_catalog_functions_snowflake_binds_schema() -> None:
+    """A Snowflake schema is data for the catalog query, not an interpolated literal."""
+    from querido.core.catalog import get_function_catalog
+
+    calls: list[tuple[str, tuple | None]] = []
+
+    class FakeConnector:
+        dialect = "snowflake"
+        parameter_placeholder = "%s"
+        _database = "ANALYTICS"
+        _schema = "PUBLIC"
+
+        def execute(self, sql: str, params: dict | tuple | None = None) -> list[dict]:
+            calls.append((sql, cast(tuple | None, params)))
+            return []
+
+    result = get_function_catalog(cast(Connector, FakeConnector()))
+
+    assert result["schema"] == "PUBLIC"
+    assert calls[0][1] == ("PUBLIC",)
+    assert 'from "ANALYTICS".information_schema.functions' in calls[0][0]
+    assert "function_schema = %s" in calls[0][0]
+    assert "'PUBLIC'" not in calls[0][0]
 
 
 def test_catalog_functions_sqlite_is_gracefully_unsupported(sqlite_path: str):

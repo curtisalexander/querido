@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import typer
@@ -59,29 +58,18 @@ def add(
     ),
 ) -> None:
     """Add a named connection to connections.toml."""
-    from querido.config import get_config_dir, load_connections
+    from querido.config import get_config_dir, update_connections
 
     if db_type not in ("sqlite", "duckdb", "snowflake"):
         raise typer.BadParameter(
             f"Unsupported db type: {db_type!r}. Use sqlite, duckdb, or snowflake."
         )
-
     if db_type in ("sqlite", "duckdb") and not path:
         raise typer.BadParameter(f"--path is required for {db_type} connections.")
 
     config_dir = get_config_dir()
     config_dir.mkdir(parents=True, exist_ok=True)
     config_file = config_dir / "connections.toml"
-
-    # Load existing connections
-    existing = load_connections(config_dir)
-    if name in existing:
-        from querido.cli._errors import CodedBadParameter
-
-        raise CodedBadParameter(
-            f"Connection '{name}' already exists. Remove it first or choose another name.",
-            code="CONNECTION_EXISTS",
-        )
 
     # Build connection entry
     entry: dict[str, str] = {"type": db_type}
@@ -104,9 +92,17 @@ def add(
         }
     )
 
-    # Write back as TOML
-    existing[name] = entry
-    _write_connections(config_file, existing)
+    def _add(existing: dict) -> None:
+        if name in existing:
+            from querido.cli._errors import CodedBadParameter
+
+            raise CodedBadParameter(
+                f"Connection '{name}' already exists. Remove it first or choose another name.",
+                code="CONNECTION_EXISTS",
+            )
+        existing[name] = entry
+
+    update_connections(_add, config_dir)
 
     from rich.console import Console
 
@@ -220,41 +216,41 @@ def clone(
     Useful for creating per-database Snowflake connections that share the same
     account and credentials but differ in database, role, or warehouse.
     """
-    from querido.config import get_config_dir, load_connections
+    from querido.config import get_config_dir, update_connections
 
     config_dir = get_config_dir()
     config_file = config_dir / "connections.toml"
-    existing = load_connections(config_dir)
+    overrides = {
+        key: val
+        for key, val in [
+            ("database", database),
+            ("schema", schema),
+            ("role", role),
+            ("warehouse", warehouse),
+            ("account", account),
+            ("user", user),
+            ("auth", auth),
+        ]
+        if val is not None
+    }
 
-    if source not in existing:
-        available = ", ".join(sorted(existing)) if existing else "(none)"
-        raise typer.BadParameter(f"Source connection '{source}' not found. Available: {available}")
+    def _clone(existing: dict) -> str:
+        if source not in existing:
+            available = ", ".join(sorted(existing)) if existing else "(none)"
+            raise typer.BadParameter(
+                f"Source connection '{source}' not found. Available: {available}"
+            )
+        if name in existing:
+            raise typer.BadParameter(
+                f"Connection '{name}' already exists. Remove it first or choose another name."
+            )
 
-    if name in existing:
-        raise typer.BadParameter(
-            f"Connection '{name}' already exists. Remove it first or choose another name."
-        )
+        entry = dict(existing[source])
+        entry.update(overrides)
+        existing[name] = entry
+        return str(entry.get("type", ""))
 
-    # Clone and apply overrides
-    entry = dict(existing[source])
-    entry.update(
-        {
-            key: val
-            for key, val in [
-                ("database", database),
-                ("schema", schema),
-                ("role", role),
-                ("warehouse", warehouse),
-                ("account", account),
-                ("user", user),
-                ("auth", auth),
-            ]
-            if val is not None
-        }
-    )
-
-    existing[name] = entry
-    _write_connections(config_file, existing)
+    source_type = update_connections(_clone, config_dir)
 
     from rich.console import Console
 
@@ -263,7 +259,6 @@ def clone(
         f"[green]Cloned '[bold]{source}[/bold]' → '[bold]{name}[/bold]' in {config_file}[/green]"
     )
 
-    source_type = str(existing.get(name, {}).get("type", ""))
     missing = _missing_backend_extra(source_type)
     if missing:
         console.print(
@@ -285,7 +280,7 @@ def remove(
     remove them with ``qdo config column-set delete`` if you no longer
     need them.
     """
-    from querido.config import get_config_dir, load_connections
+    from querido.config import get_config_dir, load_connections, update_connections
 
     config_dir = get_config_dir()
     config_file = config_dir / "connections.toml"
@@ -304,8 +299,15 @@ def remove(
             Console(stderr=True).print("[dim]Aborted — no connection removed.[/dim]")
             raise typer.Exit(0)
 
-    del existing[name]
-    _write_connections(config_file, existing)
+    def _remove(current: dict) -> None:
+        if name not in current:
+            raise typer.BadParameter(
+                f"Connection '{name}' not found. "
+                "Use 'qdo config list' to see configured connections."
+            )
+        del current[name]
+
+    update_connections(_remove, config_dir)
 
     from rich.console import Console
 
@@ -327,6 +329,7 @@ def test(
 
     from querido.config import resolve_connection
     from querido.connectors.factory import create_connector
+    from querido.sql.renderer import render_template
 
     console = Console(stderr=True)
     config = resolve_connection(connection, db_type)
@@ -335,7 +338,7 @@ def test(
     try:
         t0 = time.monotonic()
         with create_connector(config) as connector:
-            connector.execute("select 1")
+            connector.execute(render_template("connection_test", connector.dialect))
         elapsed = time.monotonic() - t0
     except Exception as exc:
         from querido.cli._context import get_output_format
@@ -482,10 +485,3 @@ def column_set_delete(
         )
     else:
         _column_set_not_found(connection, table, name, console)
-
-
-def _write_connections(config_file: Path | str, connections: dict) -> None:
-    """Write connections through the versioned persistence boundary."""
-    from querido.config import save_connections
-
-    save_connections(connections, Path(config_file).parent)

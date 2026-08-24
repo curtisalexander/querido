@@ -243,7 +243,8 @@ def test_for_freshness_stale_suggests_latest_rows_query() -> None:
 # adding it to this parametrize list — or adding one that skips the envelope
 # — is a bug (see PLAN.md R.2).  The ``expected_command`` field pins the
 # ``command`` value; where subcommands use a space-joined form (bundle,
-# workflow, etc.) those get their own contract test or are audited in R.10.
+# workflow, etc.) those get their own contract tests below or in their owning
+# test module.
 
 
 _ENVELOPE_CASES: list[tuple[str, list[str], str]] = [
@@ -389,7 +390,9 @@ def test_view_def_emits_envelope(tmp_path) -> None:
 # equal ``argv[0:n]`` joined by single spaces. Leaf commands are a single
 # token ("inspect"), nested commands are space-joined ("bundle export",
 # "workflow list"). Adding a new envelope-emitting subcommand without
-# updating this list is a bug.
+# updating this list or its owning module's contract test is a bug. Bundle
+# commands are covered together in ``tests/test_bundle.py`` because they need
+# generated bundle artifacts.
 
 
 _MULTIWORD_COMMAND_CASES: list[tuple[list[str], str]] = [

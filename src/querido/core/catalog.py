@@ -188,8 +188,8 @@ def get_function_catalog(
             "sql": None,
         }
 
-    sql, resolved_schema = _render_function_catalog_sql(connector, schema=schema)
-    raw_functions = connector.execute(sql)
+    sql, params, resolved_schema = _render_function_catalog_sql(connector, schema=schema)
+    raw_functions = connector.execute(sql, params)
     functions = _summarize_function_rows(connector.dialect, raw_functions)
     if pattern:
         functions = filter_function_catalog(functions, pattern)
@@ -217,12 +217,12 @@ def filter_function_catalog(functions: list[dict[str, Any]], pattern: str) -> li
 
 def _render_function_catalog_sql(
     connector: Connector, *, schema: str | None
-) -> tuple[str, str | None]:
+) -> tuple[str, tuple | None, str | None]:
     from querido.connectors.base import validate_object_name
     from querido.sql.renderer import render_template
 
     if connector.dialect == "duckdb":
-        return render_template("catalog_functions", "duckdb"), schema or "main"
+        return render_template("catalog_functions", "duckdb"), None, schema or "main"
 
     if connector.dialect == "snowflake":
         database = str(getattr(connector, "_database", "") or "")
@@ -244,8 +244,9 @@ def _render_function_catalog_sql(
                 "catalog_functions",
                 "snowflake",
                 database=database,
-                schema=resolved_schema.upper(),
+                placeholder=connector.parameter_placeholder,
             ),
+            (resolved_schema.upper(),),
             resolved_schema.upper(),
         )
 

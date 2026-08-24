@@ -22,6 +22,14 @@ class _ElapsedStatus:
         self.elapsed: float = 0.0
 
 
+class QueryCancelled(KeyboardInterrupt):
+    """Raised after a running connector query is cancelled."""
+
+    def __init__(self, elapsed: float = 0.0) -> None:
+        self.elapsed = elapsed
+        super().__init__(f"Query cancelled after {elapsed:.1f}s")
+
+
 @contextmanager
 def query_status(
     console: Console,
@@ -48,8 +56,6 @@ def query_status(
     After a successful return, if *elapsed* exceeds *show_elapsed_threshold*
     a timing line is printed to stderr.
     """
-    from querido.core.runner import QueryCancelled
-
     status = _ElapsedStatus()
     t0 = time.monotonic()
     stop_event = threading.Event()

@@ -47,7 +47,7 @@ qdo config add --name mydb --type duckdb --path ./analytics.duckdb
 qdo catalog -c mydb
 ```
 
-Connections are stored in `~/.config/qdo/connections.toml` (Linux), `~/Library/Application Support/qdo/connections.toml` (macOS), or `%LOCALAPPDATA%\qdo\connections.toml` (Windows). Override with `QDO_CONFIG` env var.
+Connections are stored in `~/.config/qdo/connections.toml` (Linux), `~/Library/Application Support/qdo/connections.toml` (macOS), or `%LOCALAPPDATA%\qdo\connections.toml` (Windows). Override with `QDO_CONFIG` env var. A configured name takes precedence over direct-file inference, so existing names such as `warehouse.db` remain valid.
 
 ## Promoted Workflow
 
@@ -104,6 +104,15 @@ path leaves a specific gap.
 | `qdo export -c CONN -t TABLE -o file.csv` | Export to file (csv/tsv/json/jsonl) |
 | `qdo export -c CONN --from SESSION:STEP -o file.csv` | Export using SQL from a recorded query step |
 
+### Bundles
+
+| Command | Purpose |
+|---------|---------|
+| `qdo bundle export -c CONN -t TABLE -o bundle.zip` | Package metadata (and optional column sets, never sessions or workflows) into a directory or ZIP archive; the `.zip` suffix selects ZIP output |
+| `qdo bundle import BUNDLE --into CONN [--apply]` | Import a bundle (dry-run by default; `--apply` writes) |
+| `qdo bundle inspect BUNDLE` | Summarize a bundle's contents |
+| `qdo bundle diff BUNDLE_A BUNDLE_B` | Compare two bundles and report differences |
+
 ### Generate
 
 | Command | Purpose |
@@ -118,10 +127,11 @@ path leaves a specific gap.
 
 ### Experimental: Sessions And Workflows
 
-These commands are absent from the default CLI. Set `QDO_EXPERIMENTAL=1` to
-register them. Their command APIs, file schemas, and recovery behavior have no
-compatibility promise before 1.0. Ambient `QDO_SESSION` recording is also inert
-without this opt-in.
+The `session` and `workflow` groups are absent from the default CLI, and the
+`report session` route is unavailable. Set `QDO_EXPERIMENTAL=1` to enable them.
+Their command APIs, file schemas, and recovery behavior have no compatibility
+promise before 1.0. Ambient `QDO_SESSION` recording is also inert without this
+opt-in.
 
 ```bash
 export QDO_EXPERIMENTAL=1
@@ -143,10 +153,6 @@ qdo workflow list
 | `qdo session show NAME` | Review recorded steps in a session |
 | `qdo session replay NAME [--into NEW]` | Re-execute successful recorded steps into a replay session |
 | `qdo report session NAME -o report.html` | Generate a shareable HTML session narrative |
-| `qdo bundle export -c CONN -t TABLE -o bundle.zip` | Package metadata (and optional column sets, never sessions or workflows) into a directory or ZIP archive; the `.zip` suffix selects ZIP output |
-| `qdo bundle import BUNDLE --into CONN [--apply]` | Import a bundle (dry-run by default; `--apply` writes) |
-| `qdo bundle inspect BUNDLE` | Summarize a bundle's contents |
-| `qdo bundle diff BUNDLE_A BUNDLE_B` | Compare two bundles and report differences |
 
 ### Setup
 
@@ -223,6 +229,11 @@ qdo inspect -c mydb -t users -f json | jq '.data.columns[].name'
 qdo profile -c mydb -t orders -f csv > profile.csv
 ```
 
+When JSON mode is selected explicitly or with `QDO_FORMAT=json`, qdo-owned
+runtime and command-line parser failures use the structured
+`{error, code, message, hint, try_next}` error object. Invalid options or
+arguments use the stable `USAGE_ERROR` code and a nonzero exit status.
+
 ## Session Step Reuse
 
 When both `QDO_EXPERIMENTAL=1` and `QDO_SESSION` are set, `query` steps are
@@ -289,6 +300,7 @@ Priority: explicit `--format` flag > `QDO_FORMAT` env var > `rich` (default). In
 `QDO_EXPERIMENTAL=1` enables unstable behavior with no compatibility promise:
 
 - registers the `session` and `workflow` command groups;
+- enables the `report session` subcommand;
 - allows `QDO_SESSION=<name>` to record ambient CLI activity;
 - allows `QDO_AUTO_CAPTURE=1` to make `context`, `profile`, `values`, and
   `quality` behave as if `--write-metadata` was passed.

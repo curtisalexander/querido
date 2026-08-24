@@ -1,8 +1,8 @@
 """Tests for the metadata write→read compounding loop (R.1).
 
 These tests enforce the contract: ``values --write-metadata`` writes
-``valid_values`` with provenance, and every scanning command that
-accepts ``--connection`` surfaces that stored value on its next call.
+``valid_values`` with provenance, and every scanning command designed to merge
+stored column metadata surfaces that value on its next call.
 
 If you wire a new scanning command to read stored metadata (R.1's
 pattern — call ``load_column_metadata()`` and merge onto the output),
@@ -113,7 +113,7 @@ def test_command_surfaces_stored_valid_values(
     argv: list[str],
     extract: Callable[[dict], list | None],
 ) -> None:
-    """Contract: every scan command that accepts ``-c`` reads stored metadata."""
+    """Contract: every metadata-merging scan command reads stored metadata."""
     monkeypatch.chdir(tmp_path)
     _write_valid_values(orders_db)
 
